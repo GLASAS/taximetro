@@ -2,7 +2,13 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <!-- Soporte Web App para iOS y Android -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Taxímetro GPS">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#0f1115">
     <title>Taxímetro GPS Digital Pro</title>
     <style>
         :root {
@@ -20,7 +26,7 @@
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
             -webkit-tap-highlight-color: transparent;
         }
 
@@ -31,7 +37,10 @@
             flex-direction: column;
             align-items: center;
             min-height: 100vh;
+            min-height: -webkit-fill-available;
             padding: 12px;
+            padding-top: max(12px, env(safe-area-inset-top));
+            padding-bottom: max(16px, env(safe-area-inset-bottom));
         }
 
         .container {
@@ -42,7 +51,6 @@
             gap: 12px;
         }
 
-        /* Encabezado */
         .header {
             display: flex;
             justify-content: space-between;
@@ -83,7 +91,10 @@
             box-shadow: 0 0 8px var(--green);
         }
 
-        /* Navegación por pestañas */
+        .gps-badge.searching .gps-dot {
+            background: var(--yellow);
+        }
+
         .tabs {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -121,7 +132,6 @@
             display: flex;
         }
 
-        /* Pantalla Principal (Estilo Taxímetro) */
         .meter-screen {
             background: #000000;
             border: 2px solid #2a2f3a;
@@ -181,7 +191,6 @@
             font-weight: 600;
         }
 
-        /* Telemetría */
         .stats-grid {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
@@ -226,15 +235,15 @@
             transition: width 0.3s linear;
         }
 
-        /* Estado en vivo */
         .status-bar {
             background: var(--panel-bg);
             border-radius: 10px;
-            padding: 8px 12px;
+            padding: 9px 12px;
             font-size: 0.82rem;
             color: var(--text-muted);
             text-align: center;
             border: 1px solid #2a2f3a;
+            line-height: 1.35;
         }
 
         .status-bar.moving {
@@ -247,7 +256,12 @@
             border-color: rgba(250, 204, 21, 0.3);
         }
 
-        /* Recargos opcionales del tarjetón */
+        .status-bar.error {
+            color: #fca5a5;
+            border-color: rgba(239, 68, 68, 0.4);
+            background: rgba(239, 68, 68, 0.1);
+        }
+
         .surcharges {
             background: var(--panel-bg);
             border: 1px solid #2a2f3a;
@@ -289,7 +303,6 @@
             font-weight: 700;
         }
 
-        /* Controles principales */
         .controls {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -333,7 +346,6 @@
             cursor: not-allowed;
         }
 
-        /* Módulo de Configuración */
         .config-card {
             background: var(--panel-bg);
             border: 1px solid #2a2f3a;
@@ -368,13 +380,14 @@
             color: var(--text-muted);
         }
 
+        /* 16px mínimo evita zoom automático en iOS Safari */
         .form-control {
             background: #0f1115;
             border: 1px solid #334155;
             color: #fff;
             padding: 10px 12px;
             border-radius: 8px;
-            font-size: 1rem;
+            font-size: 16px;
             font-weight: 700;
             width: 100%;
         }
@@ -415,7 +428,6 @@
             text-transform: uppercase;
         }
 
-        /* Tabla de referencia */
         .btn-table {
             background: transparent;
             border: 1px solid #334155;
@@ -435,6 +447,7 @@
             padding: 12px;
             max-height: 280px;
             overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
         }
 
         .table-box table {
@@ -476,7 +489,6 @@
 <body>
 
 <div class="container">
-    <!-- Header -->
     <div class="header">
         <h1>🚕 TAXÍMETRO GPS</h1>
         <div class="gps-badge" id="gpsBadge">
@@ -485,7 +497,6 @@
         </div>
     </div>
 
-    <!-- Pestañas de Módulos -->
     <div class="tabs">
         <button class="tab-btn active" id="tabMeter" onclick="switchTab('meter')">🚕 TAXÍMETRO</button>
         <button class="tab-btn" id="tabConfig" onclick="switchTab('config')">⚙️ CONFIGURACIÓN</button>
@@ -581,7 +592,7 @@
         </div>
     </div>
 
-    <!-- MÓDULO 2: CONFIGURACIÓN DE TARIFAS -->
+    <!-- MÓDULO 2: CONFIGURACIÓN -->
     <div class="module-view" id="viewConfig">
         <div class="config-card">
             <h2>⚙️ Ajuste de Parámetros y Tarifas</h2>
@@ -593,31 +604,31 @@
                     <button type="button" class="pill-btn" id="pill26" onclick="selectStartUnits(26)">26 U</button>
                     <button type="button" class="pill-btn" id="pill28" onclick="selectStartUnits(28)">28 U</button>
                 </div>
-                <input type="number" id="cfgStartUnits" class="form-control" min="1" max="100" value="25">
+                <input type="number" id="cfgStartUnits" class="form-control" min="1" max="100" value="25" inputmode="numeric">
                 <small>Valor en el que arranca el contador al iniciar o reiniciar el viaje.</small>
             </div>
 
             <div class="form-group">
                 <label>Valor unidad cada 100 metros ($ COP)</label>
-                <input type="number" id="cfgUnitValue" class="form-control" min="10" step="1" value="90">
+                <input type="number" id="cfgUnitValue" class="form-control" min="10" step="1" value="90" inputmode="decimal">
                 <small>Tarifa base por unidad (en las imágenes es $90).</small>
             </div>
 
             <div class="form-group">
                 <label>Metros recorridos para sumar 1 unidad</label>
-                <input type="number" id="cfgMetersPerUnit" class="form-control" min="10" step="10" value="100">
+                <input type="number" id="cfgMetersPerUnit" class="form-control" min="10" step="10" value="100" inputmode="numeric">
                 <small>Estándar: 100 metros.</small>
             </div>
 
             <div class="form-group">
                 <label>Segundos detenido para sumar 1 unidad</label>
-                <input type="number" id="cfgWaitSeconds" class="form-control" min="5" step="1" value="60">
-                <small>Actualmente configurado en 60 segundos (en el tarjetón oficial figura 24 s).</small>
+                <input type="number" id="cfgWaitSeconds" class="form-control" min="5" step="1" value="60" inputmode="numeric">
+                <small>Configurado en 60 segundos (en el tarjetón oficial figura 24 s).</small>
             </div>
 
             <div class="form-group">
                 <label>Carrera mínima (Unidades facturadas)</label>
-                <input type="number" id="cfgMinUnits" class="form-control" min="1" step="1" value="50">
+                <input type="number" id="cfgMinUnits" class="form-control" min="1" step="1" value="50" inputmode="numeric">
                 <small>Aunque el contador esté por debajo, cobrará mínimo estas unidades (50 U = $4.500).</small>
             </div>
 
@@ -627,9 +638,6 @@
 </div>
 
 <script>
-    // ==========================================
-    // CONFIGURACIÓN EDITABLE (CON LOCALSTORAGE)
-    // ==========================================
     const DEFAULT_CONFIG = {
         startUnits: 25,
         unitValue: 90,
@@ -642,7 +650,7 @@
 
     const MAX_ACCURACY_METERS = 35;
     const MIN_STEP_METERS = 4;
-    const SPEED_STOP_THRESHOLD = 1.2; // m/s (~4.3 km/h)
+    const SPEED_STOP_THRESHOLD = 1.2;
 
     const SURCHARGE_UNITS = {
         nocturno: 24,
@@ -650,11 +658,12 @@
         puerta: 9
     };
 
-    // Estado interno
     let running = false;
     let paused = false;
+    let gpsConnected = false;
     let watchId = null;
     let timerInterval = null;
+    let wakeLock = null;
 
     let units = config.startUnits;
     let totalDistanceMeters = 0;
@@ -715,9 +724,10 @@
             minBilledUnits: minU
         };
 
-        localStorage.setItem('taximetro_gps_config_v2', JSON.stringify(config));
+        try {
+            localStorage.setItem('taximetro_gps_config_v2', JSON.stringify(config));
+        } catch (e) {}
 
-        // Si el viaje no está corriendo, actualiza el contador inicial de inmediato
         if (!running) {
             units = config.startUnits;
         }
@@ -736,12 +746,7 @@
         if (tab === 'config') populateConfigForm();
     }
 
-    // ==========================================
-    // CÁLCULO EXACTO DE LA TABLA AMARILLA/AZUL
-    // ==========================================
     function calculateFareFromUnits(u) {
-        // Reproduce exactamente la tabla amarilla/azul (ej: 54 y 55 = 4900, 64 y 65 = 5800, 300 = 27000)
-        // Para valores personalizados de unidad (distintos de $90), mantiene la misma regla de redondeo.
         const raw = u * config.unitValue;
         return Math.floor((raw + 40) / 100) * 100;
     }
@@ -792,9 +797,6 @@
         highlightTableRow(totalBilledUnits);
     }
 
-    // ==========================================
-    // CÁLCULO DE DISTANCIA HAVERSINE (GPS)
-    // ==========================================
     function haversineMeters(lat1, lon1, lat2, lon2) {
         const R = 6371000;
         const toRad = deg => deg * Math.PI / 180;
@@ -807,37 +809,36 @@
         return R * c;
     }
 
-    // ==========================================
-    // CONTROL DEL GPS Y TEMPORIZADOR
-    // ==========================================
     function setStatus(text, mode = '') {
         const bar = document.getElementById('statusBar');
         bar.innerHTML = text;
         bar.className = 'status-bar ' + mode;
     }
 
-    function setGpsBadge(active, text) {
+    function setGpsBadge(state, text) {
         const badge = document.getElementById('gpsBadge');
         document.getElementById('gpsText').textContent = text;
-        if (active) badge.classList.add('active');
-        else badge.classList.remove('active');
+        badge.className = 'gps-badge' + (state ? ' ' + state : '');
     }
 
     function startMeter() {
         if (!('geolocation' in navigator)) {
-            alert('Tu navegador no soporta GPS (Geolocalización).');
+            setGpsBadge('', 'SIN SOPORTE');
+            setStatus('⚠️ Tu navegador no soporta GPS (Geolocalización).', 'error');
             return;
         }
         if (running && !paused) return;
 
         running = true;
         paused = false;
+        gpsConnected = false;
         lastMoveTime = Date.now();
 
         document.getElementById('btnStart').disabled = true;
         document.getElementById('btnPause').disabled = false;
         document.getElementById('btnPause').textContent = '⏸ PAUSAR';
-        setStatus('Buscando señal GPS...', '');
+        setGpsBadge('searching', 'BUSCANDO GPS');
+        setStatus('Solicitando permiso y señal GPS...', '');
 
         requestWakeLock();
 
@@ -855,12 +856,13 @@
     function onGpsSuccess(pos) {
         if (!running || paused) return;
 
+        gpsConnected = true;
         const { latitude, longitude, accuracy, speed } = pos.coords;
         document.getElementById('statAcc').textContent = `Precisión: ±${Math.round(accuracy)}m`;
-        setGpsBadge(true, 'GPS ACTIVO');
+        setGpsBadge('active', 'GPS ACTIVO');
 
         if (accuracy > MAX_ACCURACY_METERS) {
-            setStatus(`Señal GPS débil (±${Math.round(accuracy)} m). Esperando mejor precisión...`, '');
+            setStatus(`Señal GPS débil (±${Math.round(accuracy)} m). Sal a cielo abierto...`, '');
             return;
         }
 
@@ -895,23 +897,25 @@
             }
         } else {
             lastPosition = { latitude, longitude, timestamp: pos.timestamp };
-            setStatus('GPS conectado. Listo para iniciar recorrido.', 'moving');
+            setStatus('🟢 GPS conectado. Listo para iniciar recorrido.', 'moving');
         }
 
         updateUI();
     }
 
     function onGpsError(err) {
-        setGpsBadge(false, 'ERROR GPS');
+        gpsConnected = false;
+        setGpsBadge('', 'ERROR GPS');
         let msg = 'Error obteniendo GPS.';
-        if (err.code === 1) msg = 'Permiso de GPS denegado. Actívalo en los ajustes del navegador.';
-        if (err.code === 2) msg = 'Señal GPS no disponible. Sal a cielo abierto.';
-        if (err.code === 3) msg = 'Tiempo de espera GPS agotado.';
-        setStatus('⚠️ ' + msg, '');
+        if (err.code === 1) msg = 'Permiso de GPS bloqueado. En Android cierra burbujas/apps flotantes o activa Ubicación en ajustes de Chrome; en iOS revisa Ajustes → Safari → Localización.';
+        if (err.code === 2) msg = 'Señal GPS no disponible. Activa el GPS del teléfono y sal a cielo abierto.';
+        if (err.code === 3) msg = 'Tiempo de espera GPS agotado. Verifica tu señal.';
+        setStatus('⚠️ ' + msg, 'error');
     }
 
     function onTickSecond() {
-        if (!running || paused) return;
+        // Solo cuenta tiempo de espera si el viaje está activo, no pausado y el GPS YA conectó
+        if (!running || paused || !gpsConnected) return;
 
         const secondsSinceLastMove = (Date.now() - lastMoveTime) / 1000;
 
@@ -957,9 +961,14 @@
             clearInterval(timerInterval);
             timerInterval = null;
         }
+        if (wakeLock !== null) {
+            try { wakeLock.release(); } catch (e) {}
+            wakeLock = null;
+        }
 
         running = false;
         paused = false;
+        gpsConnected = false;
         units = config.startUnits;
         totalDistanceMeters = 0;
         distanceAccumulator = 0;
@@ -971,7 +980,7 @@
         document.getElementById('btnPause').disabled = true;
         document.getElementById('btnPause').textContent = '⏸ PAUSAR';
         document.getElementById('statAcc').textContent = 'Precisión: --';
-        setGpsBadge(false, 'GPS INACTIVO');
+        setGpsBadge('', 'GPS INACTIVO');
         setStatus('Presiona <strong>INICIAR VIAJE</strong> para activar el GPS.', '');
 
         updateUI();
@@ -991,14 +1000,18 @@
     async function requestWakeLock() {
         try {
             if ('wakeLock' in navigator) {
-                await navigator.wakeLock.request('screen');
+                wakeLock = await navigator.wakeLock.request('screen');
             }
         } catch (e) {}
     }
 
-    // ==========================================
-    // TABLA DE REFERENCIA (50 A 300)
-    // ==========================================
+    // Re-solicitar Wake Lock si el usuario cambia de app y regresa (útil en iOS/Android)
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && running && !paused) {
+            requestWakeLock();
+        }
+    });
+
     function buildTable() {
         const tbody = document.getElementById('tableBody');
         let html = '';
@@ -1020,7 +1033,6 @@
         if (row) row.classList.add('current-row');
     }
 
-    // Inicialización
     document.getElementById('cfgStartUnits').addEventListener('input', (e) => {
         updatePillHighlight(e.target.value);
     });
