@@ -3,7 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <!-- Soporte Web App para iOS y Android -->
+    <!-- Soporte PWA / Instalable como App en iOS y Android -->
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="tax.jpg">
+    <link rel="icon" type="image/jpeg" href="tax.jpg">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Taxímetro GPS">
@@ -56,19 +59,33 @@
             justify-content: space-between;
             align-items: center;
             background: var(--panel-bg);
-            padding: 12px 16px;
+            padding: 10px 14px;
             border-radius: 14px;
             border: 1px solid #2a2f3a;
         }
 
+        .header-brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header-brand img {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            object-fit: cover;
+            border: 1px solid var(--yellow);
+        }
+
         .header h1 {
-            font-size: 1.15rem;
+            font-size: 1.1rem;
             color: var(--yellow);
             letter-spacing: 0.5px;
         }
 
         .gps-badge {
-            font-size: 0.78rem;
+            font-size: 0.76rem;
             font-weight: 700;
             padding: 4px 10px;
             border-radius: 20px;
@@ -93,6 +110,30 @@
 
         .gps-badge.searching .gps-dot {
             background: var(--yellow);
+        }
+
+        .install-banner {
+            display: none;
+            background: rgba(59, 130, 246, 0.15);
+            border: 1px solid var(--blue);
+            border-radius: 12px;
+            padding: 10px 12px;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 0.8rem;
+        }
+
+        .btn-install {
+            background: var(--blue);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 7px 12px;
+            font-weight: 700;
+            font-size: 0.78rem;
+            cursor: pointer;
+            white-space: nowrap;
         }
 
         .tabs {
@@ -380,7 +421,6 @@
             color: var(--text-muted);
         }
 
-        /* 16px mínimo evita zoom automático en iOS Safari */
         .form-control {
             background: #0f1115;
             border: 1px solid #334155;
@@ -490,11 +530,20 @@
 
 <div class="container">
     <div class="header">
-        <h1>🚕 TAXÍMETRO GPS</h1>
+        <div class="header-brand">
+            <img src="tax.jpg" alt="Icono Taxímetro">
+            <h1>TAXÍMETRO GPS</h1>
+        </div>
         <div class="gps-badge" id="gpsBadge">
             <span class="gps-dot"></span>
             <span id="gpsText">GPS INACTIVO</span>
         </div>
+    </div>
+
+    <!-- Banner de instalación automática en Android -->
+    <div class="install-banner" id="installBanner">
+        <span>📲 Instala <strong>Taxímetro GPS</strong> en tu celular como app</span>
+        <button class="btn-install" id="btnInstallApp" onclick="installPWA()">INSTALAR</button>
     </div>
 
     <div class="tabs">
@@ -638,6 +687,36 @@
 </div>
 
 <script>
+    // ==========================================
+    // REGISTRO DE PWA / SERVICE WORKER
+    // ==========================================
+    let deferredPrompt = null;
+
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        document.getElementById('installBanner').style.display = 'flex';
+    });
+
+    async function installPWA() {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === 'accepted') {
+            document.getElementById('installBanner').style.display = 'none';
+        }
+        deferredPrompt = null;
+    }
+
+    // ==========================================
+    // CONFIGURACIÓN Y ESTADO DEL TAXÍMETRO
+    // ==========================================
     const DEFAULT_CONFIG = {
         startUnits: 25,
         unitValue: 90,
@@ -650,7 +729,8 @@
 
     const MAX_ACCURACY_METERS = 35;
     const MIN_STEP_METERS = 4;
-    const SPEED_STOP_THRESHOLD = 1.2;
+    const SPEED_STOP_THRESHOLD = 1.2; // m/s (~4.3 km/h)
+    const STILL_CONFIRM_SECONDS = 3;  // Confirmación estricta de 3 segundos quieto
 
     const SURCHARGE_UNITS = {
         nocturno: 24,
@@ -883,6 +963,7 @@
                     currentSpeedKmh = estSpeedMs * 3.6;
                 }
 
+                // Si supera el umbral de velocidad, confirma movimiento y reinicia el cronómetro de quietud
                 if (estSpeedMs >= SPEED_STOP_THRESHOLD || (speed !== null && speed >= SPEED_STOP_THRESHOLD)) {
                     lastMoveTime = Date.now();
                     setStatus('🟢 Vehículo en movimiento — contando por distancia', 'moving');
@@ -897,7 +978,8 @@
             }
         } else {
             lastPosition = { latitude, longitude, timestamp: pos.timestamp };
-            setStatus('🟢 GPS conectado. Listo para iniciar recorrido.', 'moving');
+            lastMoveTime = Date.now();
+            setStatus('🟢 GPS conectado. Verificando estado del vehículo...', 'moving');
         }
 
         updateUI();
@@ -914,12 +996,13 @@
     }
 
     function onTickSecond() {
-        // Solo cuenta tiempo de espera si el viaje está activo, no pausado y el GPS YA conectó
         if (!running || paused || !gpsConnected) return;
 
-        const secondsSinceLastMove = (Date.now() - lastMoveTime) / 1000;
+        const secondsStill = (Date.now() - lastMoveTime) / 1000;
+        const isStopped = currentSpeedKmh < (SPEED_STOP_THRESHOLD * 3.6);
 
-        if (secondsSinceLastMove >= 2 || currentSpeedKmh < (SPEED_STOP_THRESHOLD * 3.6)) {
+        // Solo empieza a contar espera DESPUÉS de confirmar 3 segundos totalmente quieto
+        if (isStopped && secondsStill >= STILL_CONFIRM_SECONDS) {
             waitSeconds += 1;
             setStatus('🟡 Vehículo detenido — contando tiempo de espera', 'waiting');
 
@@ -928,6 +1011,9 @@
                 units += 1;
             }
             updateUI();
+        } else if (isStopped) {
+            const faltan = Math.ceil(STILL_CONFIRM_SECONDS - secondsStill);
+            setStatus(`⏳ Confirmando detención (${Math.max(1, faltan)} s)...`, '');
         }
     }
 
@@ -1005,7 +1091,6 @@
         } catch (e) {}
     }
 
-    // Re-solicitar Wake Lock si el usuario cambia de app y regresa (útil en iOS/Android)
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && running && !paused) {
             requestWakeLock();
