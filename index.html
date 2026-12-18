@@ -163,6 +163,11 @@
             color: var(--yellow);
         }
 
+        .tab-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
         .module-view {
             display: none;
             flex-direction: column;
@@ -818,7 +823,18 @@
         alert('✅ Configuración guardada y aplicada.');
     }
 
+    function setConfigTabLocked(locked) {
+        const tabConfig = document.getElementById('tabConfig');
+        tabConfig.disabled = locked;
+        tabConfig.textContent = locked ? '🔒 CONFIGURACIÓN' : '⚙️ CONFIGURACIÓN';
+    }
+
     function switchTab(tab) {
+        if (tab === 'config' && running) {
+            alert('🔒 No puedes acceder a la configuración mientras el viaje está en curso. Reinicia el viaje para modificar las tarifas.');
+            return;
+        }
+
         document.getElementById('tabMeter').classList.toggle('active', tab === 'meter');
         document.getElementById('tabConfig').classList.toggle('active', tab === 'config');
         document.getElementById('viewMeter').classList.toggle('active', tab === 'meter');
@@ -914,6 +930,10 @@
         gpsConnected = false;
         lastMoveTime = Date.now();
 
+        // Bloquear acceso a configuración al iniciar el viaje
+        setConfigTabLocked(true);
+        switchTab('meter');
+
         document.getElementById('btnStart').disabled = true;
         document.getElementById('btnPause').disabled = false;
         document.getElementById('btnPause').textContent = '⏸ PAUSAR';
@@ -963,7 +983,6 @@
                     currentSpeedKmh = estSpeedMs * 3.6;
                 }
 
-                // Si supera el umbral de velocidad, confirma movimiento y reinicia el cronómetro de quietud
                 if (estSpeedMs >= SPEED_STOP_THRESHOLD || (speed !== null && speed >= SPEED_STOP_THRESHOLD)) {
                     lastMoveTime = Date.now();
                     setStatus('🟢 Vehículo en movimiento — contando por distancia', 'moving');
@@ -1001,7 +1020,6 @@
         const secondsStill = (Date.now() - lastMoveTime) / 1000;
         const isStopped = currentSpeedKmh < (SPEED_STOP_THRESHOLD * 3.6);
 
-        // Solo empieza a contar espera DESPUÉS de confirmar 3 segundos totalmente quieto
         if (isStopped && secondsStill >= STILL_CONFIRM_SECONDS) {
             waitSeconds += 1;
             setStatus('🟡 Vehículo detenido — contando tiempo de espera', 'waiting');
@@ -1061,6 +1079,9 @@
         waitSeconds = 0;
         lastPosition = null;
         currentSpeedKmh = 0;
+
+        // Desbloquear acceso a configuración al reiniciar el viaje
+        setConfigTabLocked(false);
 
         document.getElementById('btnStart').disabled = false;
         document.getElementById('btnPause').disabled = true;
