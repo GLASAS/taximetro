@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-title" content="Taxímetro GPS">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#0f1115">
-    <title>V1240 Taxímetro GPS & Validador Uber</title>
+    <title>Taxímetro GPS & Validador Uber</title>
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
@@ -36,6 +36,7 @@
 
     <div class="tabs">
         <button class="tab-btn active" id="tabMeter" onclick="switchTab('meter')">🚕 TAXÍMETRO</button>
+        <button class="tab-btn" id="tabValidator" onclick="switchTab('validator')">📷 VALIDAR</button>
         <button class="tab-btn" id="tabUber" onclick="switchTab('uber')">🚗 UBER / KM</button>
         <button class="tab-btn" id="tabConfig" onclick="switchTab('config')">⚙️ AJUSTES</button>
     </div>
@@ -130,8 +131,8 @@
         </div>
     </div>
 
-    <!-- MÓDULO 2: VALIDADOR UBER / KM (CÁMARA RÁPIDA + 3 REGLAS) -->
-    <div class="module-view" id="viewUber">
+    <!-- MÓDULO 2: VALIDADOR DE SERVICIOS (PESTAÑA APARTE) -->
+    <div class="module-view" id="viewValidator">
         <div class="config-card">
             <h2>📷 Validar Oferta por Foto (3 Reglas)</h2>
 
@@ -184,7 +185,10 @@
                 Toma una foto de la oferta de Uber o ingresa los datos para recibir <strong>luz verde</strong>.
             </div>
         </div>
+    </div>
 
+    <!-- MÓDULO 3: UBER / KM (SOLO GPS POR KILÓMETRO ENTERO) -->
+    <div class="module-view" id="viewUber">
         <div class="meter-screen">
             <div class="display-row">
                 <div>
@@ -226,7 +230,7 @@
         </div>
     </div>
 
-    <!-- MÓDULO 3: CONFIGURACIÓN -->
+    <!-- MÓDULO 4: CONFIGURACIÓN -->
     <div class="module-view" id="viewConfig">
         <div class="config-card">
             <h2>⚙️ Ajuste de Parámetros y Tarifas</h2>
