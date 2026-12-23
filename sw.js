@@ -1,4 +1,4 @@
-const CACHE_NAME = 'taximetro-gps-v7';
+const CACHE_NAME = 'taximetro-gps-v8';
 const ASSETS = [
   './',
   './index.html',
