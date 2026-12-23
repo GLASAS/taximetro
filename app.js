@@ -10,7 +10,7 @@ if ('serviceWorker' in navigator) {
             for (const reg of regs) {
                 await reg.update();
             }
-            navigator.serviceWorker.register('./sw.js?v=8').catch(() => {});
+            navigator.serviceWorker.register('./sw.js?v=9').catch(() => {});
         } catch (e) {}
     });
 }
@@ -190,24 +190,49 @@ function switchTab(tab) {
     document.getElementById('viewConfig').classList.toggle('active', tab === 'config');
 
     if (tab === 'config') populateConfigForm();
+    if (tab === 'uber') initOcrWorker(); // Precalentar OCR apenas entras a Uber
 }
 
 // ==========================================
-// ESCÁNER OCR (CÁMARA RÁPIDA UBER) MEJORADO
+// ESCÁNER OCR RÁPIDO (WORKER REUTILIZABLE)
 // ==========================================
+let ocrWorker = null;
+let ocrWorkerPromise = null;
+
+async function initOcrWorker() {
+    if (ocrWorker) return ocrWorker;
+    if (ocrWorkerPromise) return ocrWorkerPromise;
+    if (typeof Tesseract === 'undefined') return null;
+
+    ocrWorkerPromise = (async () => {
+        const worker = await Tesseract.createWorker('eng');
+        await worker.setParameters({
+            tessedit_char_whitelist: '0123456789.,()$COPcopkmmin: '
+        });
+        ocrWorker = worker;
+        return worker;
+    })().catch(() => {
+        ocrWorkerPromise = null;
+        return null;
+    });
+
+    return ocrWorkerPromise;
+}
+
 function preprocessImageForOCR(file) {
     return new Promise((resolve) => {
         const img = new Image();
         img.onload = () => {
             const canvas = document.createElement('canvas');
             const ctx = canvas.getContext('2d');
-            // Escalar hasta ~1400px de ancho para mejorar lectura de letras pequeñas
-            const scale = Math.min(2, 1400 / Math.max(img.width, 1));
+            // Reducir a 800px de ancho máximo para que procese en ~1-2 segundos
+            const maxW = 800;
+            const scale = Math.min(1, maxW / Math.max(img.width, 1));
             canvas.width = Math.round(img.width * scale);
             canvas.height = Math.round(img.height * scale);
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-            // Escala de grises + aumento de contraste
+            // Escala de grises + alto contraste
             const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const d = imgData.data;
             for (let i = 0; i < d.length; i += 4) {
@@ -227,6 +252,7 @@ async function scanOfferPhoto(input) {
     const file = input.files && input.files[0];
     if (!file) return;
 
+    const t0 = performance.now();
     const statusEl = document.getElementById('ocrStatus');
     const previewEl = document.getElementById('ocrPreview');
 
@@ -239,7 +265,7 @@ async function scanOfferPhoto(input) {
     previewEl.src = URL.createObjectURL(file);
     previewEl.style.display = 'block';
     statusEl.style.display = 'block';
-    statusEl.textContent = '⏳ Procesando y leyendo oferta de Uber...';
+    statusEl.textContent = '⚡ Leyendo rápido...';
 
     try {
         if (typeof Tesseract === 'undefined') {
@@ -247,14 +273,18 @@ async function scanOfferPhoto(input) {
             return;
         }
 
-        const processed = await preprocessImageForOCR(file);
-        const result = await Tesseract.recognize(processed, 'spa+eng', {
-            logger: (m) => {
-                if (m.status === 'recognizing text') {
-                    statusEl.textContent = `⏳ Escaneando tarjeta... ${Math.round(m.progress * 100)}%`;
-                }
-            }
-        });
+        const [worker, processed] = await Promise.all([
+            initOcrWorker(),
+            preprocessImageForOCR(file)
+        ]);
+
+        if (!worker) {
+            statusEl.textContent = '⚠️ No se pudo iniciar el lector rápido. Ingresa los datos manualmente.';
+            return;
+        }
+
+        const result = await worker.recognize(processed);
+        const secs = ((performance.now() - t0) / 1000).toFixed(1);
 
         const found = parseOfferText(result.data.text || '');
         const faltantes = [];
@@ -263,11 +293,11 @@ async function scanOfferPhoto(input) {
         if (!found.trip) faltantes.push('Trayecto');
 
         if (faltantes.length === 0) {
-            statusEl.textContent = '✅ Datos detectados. Revisa el semáforo abajo.';
+            statusEl.textContent = `✅ Leído en ${secs}s. Revisa el semáforo abajo.`;
         } else if (faltantes.length === 3) {
-            statusEl.textContent = '⚠️ No se pudo leer el texto. Acerca más la cámara a la tarjeta blanca o usa los campos manuales.';
+            statusEl.textContent = `⚠️ No se leyó (${secs}s). Acerca la cámara a la tarjeta blanca o digita los datos.`;
         } else {
-            statusEl.textContent = `⚠️ Lectura parcial. Completa manualmente: ${faltantes.join(', ')}.`;
+            statusEl.textContent = `⚠️ Parcial (${secs}s). Completa: ${faltantes.join(', ')}.`;
         }
     } catch (err) {
         statusEl.textContent = '⚠️ Error leyendo la foto. Ingresa los datos manualmente.';
