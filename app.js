@@ -10,7 +10,7 @@ if ('serviceWorker' in navigator) {
             for (const reg of regs) {
                 await reg.update();
             }
-            navigator.serviceWorker.register('./sw.js?v=7').catch(() => {});
+            navigator.serviceWorker.register('./sw.js?v=8').catch(() => {});
         } catch (e) {}
     });
 }
@@ -193,8 +193,36 @@ function switchTab(tab) {
 }
 
 // ==========================================
-// ESCÁNER OCR (CÁMARA RÁPIDA UBER)
+// ESCÁNER OCR (CÁMARA RÁPIDA UBER) MEJORADO
 // ==========================================
+function preprocessImageForOCR(file) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            // Escalar hasta ~1400px de ancho para mejorar lectura de letras pequeñas
+            const scale = Math.min(2, 1400 / Math.max(img.width, 1));
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+            // Escala de grises + aumento de contraste
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const d = imgData.data;
+            for (let i = 0; i < d.length; i += 4) {
+                const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                const contrasted = gray > 155 ? 255 : gray < 95 ? 0 : gray;
+                d[i] = d[i + 1] = d[i + 2] = contrasted;
+            }
+            ctx.putImageData(imgData, 0, 0);
+            resolve(canvas);
+        };
+        img.onerror = () => resolve(file);
+        img.src = URL.createObjectURL(file);
+    });
+}
+
 async function scanOfferPhoto(input) {
     const file = input.files && input.files[0];
     if (!file) return;
@@ -202,10 +230,16 @@ async function scanOfferPhoto(input) {
     const statusEl = document.getElementById('ocrStatus');
     const previewEl = document.getElementById('ocrPreview');
 
+    // Limpiar valores anteriores antes de escanear
+    document.getElementById('calcPickupKm').value = '';
+    document.getElementById('calcTripKm').value = '';
+    document.getElementById('calcOffer').value = '';
+    runQuickValidator();
+
     previewEl.src = URL.createObjectURL(file);
     previewEl.style.display = 'block';
     statusEl.style.display = 'block';
-    statusEl.textContent = '⏳ Leyendo oferta de Uber...';
+    statusEl.textContent = '⏳ Procesando y leyendo oferta de Uber...';
 
     try {
         if (typeof Tesseract === 'undefined') {
@@ -213,7 +247,8 @@ async function scanOfferPhoto(input) {
             return;
         }
 
-        const result = await Tesseract.recognize(file, 'spa+eng', {
+        const processed = await preprocessImageForOCR(file);
+        const result = await Tesseract.recognize(processed, 'spa+eng', {
             logger: (m) => {
                 if (m.status === 'recognizing text') {
                     statusEl.textContent = `⏳ Escaneando tarjeta... ${Math.round(m.progress * 100)}%`;
@@ -221,33 +256,47 @@ async function scanOfferPhoto(input) {
             }
         });
 
-        parseOfferText(result.data.text || '');
-        statusEl.textContent = '✅ Foto escaneada. Revisa el semáforo abajo.';
+        const found = parseOfferText(result.data.text || '');
+        const faltantes = [];
+        if (!found.offer) faltantes.push('Oferta');
+        if (!found.pickup) faltantes.push('Recogida');
+        if (!found.trip) faltantes.push('Trayecto');
+
+        if (faltantes.length === 0) {
+            statusEl.textContent = '✅ Datos detectados. Revisa el semáforo abajo.';
+        } else if (faltantes.length === 3) {
+            statusEl.textContent = '⚠️ No se pudo leer el texto. Acerca más la cámara a la tarjeta blanca o usa los campos manuales.';
+        } else {
+            statusEl.textContent = `⚠️ Lectura parcial. Completa manualmente: ${faltantes.join(', ')}.`;
+        }
     } catch (err) {
-        statusEl.textContent = '⚠️ No se pudo leer la foto. Ingresa los datos manualmente.';
+        statusEl.textContent = '⚠️ Error leyendo la foto. Ingresa los datos manualmente.';
     } finally {
         input.value = '';
     }
 }
 
 function parseOfferText(text) {
-    const clean = text.replace(/\n/g, ' ').toLowerCase();
+    const clean = text.replace(/\n/g, ' ').replace(/\s+/g, ' ').toLowerCase();
+    const found = { offer: false, pickup: false, trip: false };
 
-    const copMatch = clean.match(/(\d{1,3}(?:[.,]\d{3})+)\s*cop\b/);
-    const dollarMatch = clean.match(/\$\s*(\d{1,3}(?:[.,]\d{3})+)/);
+    // 1. Buscar oferta en COP (acepta "37.068 cop", "37,068 cop", "$37.068" o "37068 cop")
+    const copMatch = clean.match(/(\d{1,3}(?:[.,]\d{3})+|\d{4,6})\s*cop\b/);
+    const dollarMatch = clean.match(/\$\s*(\d{1,3}(?:[.,]\d{3})+|\d{4,6})/);
     const rawOfferStr = copMatch ? copMatch[1] : (dollarMatch ? dollarMatch[1] : null);
 
     if (rawOfferStr) {
         const parsedPrice = parseInt(rawOfferStr.replace(/[.,]/g, ''), 10);
         if (!isNaN(parsedPrice) && parsedPrice >= 1000) {
             document.getElementById('calcOffer').value = parsedPrice;
+            found.offer = true;
         }
     }
 
-    const parenKmMatches = [...clean.matchAll(/\(\s*(\d+(?:[.,]\d+)?)\s*km\s*\)/g)].map(m =>
+    // 2. Buscar kilómetros (prioridad entre paréntesis como "(2.3 km)", si no cualquier "2.3 km")
+    const parenKmMatches = [...clean.matchAll(/\(\s*(\d+(?:[.,]\d+)?)\s*k?m\s*\)/g)].map(m =>
         parseFloat(m[1].replace(',', '.'))
     );
-
     const anyKmMatches = parenKmMatches.length > 0
         ? parenKmMatches
         : [...clean.matchAll(/(\d+(?:[.,]\d+)?)\s*km\b/g)].map(m => parseFloat(m[1].replace(',', '.')));
@@ -255,15 +304,20 @@ function parseOfferText(text) {
     if (anyKmMatches.length >= 2) {
         document.getElementById('calcPickupKm').value = anyKmMatches[0];
         document.getElementById('calcTripKm').value = anyKmMatches[1];
+        found.pickup = true;
+        found.trip = true;
     } else if (anyKmMatches.length === 1) {
         document.getElementById('calcTripKm').value = anyKmMatches[0];
+        found.trip = true;
     }
 
+    // 3. Detectar si tiene varias paradas
     const multiRouteRegex = /(paradas|múltiples|multiples|varias rutas|2 paradas|3 paradas|parada adicional)/i;
     const isMulti = multiRouteRegex.test(clean) || parenKmMatches.length > 2;
     document.getElementById('calcRoutes').value = isMulti ? '2' : '1';
 
     runQuickValidator();
+    return found;
 }
 
 // ==========================================
