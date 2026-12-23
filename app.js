@@ -10,7 +10,7 @@ if ('serviceWorker' in navigator) {
             for (const reg of regs) {
                 await reg.update();
             }
-            navigator.serviceWorker.register('./sw.js?v=9').catch(() => {});
+            navigator.serviceWorker.register('./sw.js?v=10').catch(() => {});
         } catch (e) {}
     });
 }
@@ -175,22 +175,24 @@ function switchTab(tab) {
             alert('🔒 No puedes acceder a los ajustes mientras el viaje está en curso.');
             return;
         }
-        if (tab !== activeMode) {
+        if (tab !== 'validator' && tab !== activeMode) {
             alert('🔒 Reinicia el viaje actual antes de cambiar de modo.');
             return;
         }
     }
 
     document.getElementById('tabMeter').classList.toggle('active', tab === 'meter');
+    document.getElementById('tabValidator').classList.toggle('active', tab === 'validator');
     document.getElementById('tabUber').classList.toggle('active', tab === 'uber');
     document.getElementById('tabConfig').classList.toggle('active', tab === 'config');
 
     document.getElementById('viewMeter').classList.toggle('active', tab === 'meter');
+    document.getElementById('viewValidator').classList.toggle('active', tab === 'validator');
     document.getElementById('viewUber').classList.toggle('active', tab === 'uber');
     document.getElementById('viewConfig').classList.toggle('active', tab === 'config');
 
     if (tab === 'config') populateConfigForm();
-    if (tab === 'uber') initOcrWorker(); // Precalentar OCR apenas entras a Uber
+    if (tab === 'validator') initOcrWorker(); // Precalentar OCR apenas entras a Validar
 }
 
 // ==========================================
