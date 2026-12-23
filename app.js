@@ -1,0 +1,676 @@
+// ==========================================
+// PWA / SERVICE WORKER
+// ==========================================
+let deferredPrompt = null;
+
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', async () => {
+        try {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            for (const reg of regs) {
+                await reg.update();
+            }
+            navigator.serviceWorker.register('./sw.js?v=7').catch(() => {});
+        } catch (e) {}
+    });
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    document.getElementById('installBanner').style.display = 'flex';
+});
+
+async function installPWA() {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+        document.getElementById('installBanner').style.display = 'none';
+    }
+    deferredPrompt = null;
+}
+
+// ==========================================
+// CONFIGURACIÓN Y ESTADO
+// ==========================================
+const DEFAULT_CONFIG = {
+    startUnits: 25,
+    unitValue: 90,
+    metersPerUnit: 100,
+    waitSecondsPerUnit: 60,
+    minBilledUnits: 50,
+    uberKmRate: 2000
+};
+
+let config = loadConfig();
+
+const MAX_ACCURACY_METERS = 35;
+const MIN_STEP_METERS = 4;
+const SPEED_STOP_THRESHOLD = 1.2;
+const STILL_CONFIRM_SECONDS = 3;
+
+const SURCHARGE_UNITS = {
+    nocturno: 24,
+    aeropuerto: 50,
+    puerta: 9
+};
+
+let running = false;
+let paused = false;
+let activeMode = 'meter';
+let gpsConnected = false;
+let watchId = null;
+let timerInterval = null;
+let wakeLock = null;
+
+let units = config.startUnits;
+let totalDistanceMeters = 0;
+let distanceAccumulator = 0;
+let waitSeconds = 0;
+
+let lastPosition = null;
+let lastMoveTime = Date.now();
+let currentSpeedKmh = 0;
+
+let activeSurcharges = {
+    nocturno: false,
+    aeropuerto: false,
+    puerta: false
+};
+
+function loadConfig() {
+    try {
+        const saved = localStorage.getItem('taximetro_gps_config_v7');
+        if (saved) return { ...DEFAULT_CONFIG, ...JSON.parse(saved) };
+    } catch (e) {}
+    return { ...DEFAULT_CONFIG };
+}
+
+function persistConfig() {
+    try {
+        localStorage.setItem('taximetro_gps_config_v7', JSON.stringify(config));
+    } catch (e) {}
+}
+
+function selectStartUnits(val) {
+    document.getElementById('cfgStartUnits').value = val;
+    updatePillHighlight(val);
+}
+
+function updatePillHighlight(val) {
+    [25, 26, 28].forEach(num => {
+        const el = document.getElementById('pill' + num);
+        if (el) el.classList.toggle('selected', Number(val) === num);
+    });
+}
+
+function populateConfigForm() {
+    document.getElementById('cfgStartUnits').value = config.startUnits;
+    document.getElementById('cfgUnitValue').value = config.unitValue;
+    document.getElementById('cfgMetersPerUnit').value = config.metersPerUnit;
+    document.getElementById('cfgWaitSeconds').value = config.waitSecondsPerUnit;
+    document.getElementById('cfgMinUnits').value = config.minBilledUnits;
+    document.getElementById('cfgUberKmRate').value = config.uberKmRate;
+    updatePillHighlight(config.startUnits);
+}
+
+function saveUberRate() {
+    if (running) return;
+    const rate = Math.max(100, parseFloat(document.getElementById('uberKmRateInput').value) || 2000);
+    config.uberKmRate = rate;
+    persistConfig();
+    updateUI();
+    runQuickValidator();
+}
+
+function saveConfig() {
+    const sUnits = Math.max(1, parseInt(document.getElementById('cfgStartUnits').value) || 25);
+    const uVal = Math.max(1, parseFloat(document.getElementById('cfgUnitValue').value) || 90);
+    const mUnit = Math.max(10, parseInt(document.getElementById('cfgMetersPerUnit').value) || 100);
+    const wSec = Math.max(5, parseInt(document.getElementById('cfgWaitSeconds').value) || 60);
+    const minU = Math.max(1, parseInt(document.getElementById('cfgMinUnits').value) || 50);
+    const uberRate = Math.max(100, parseFloat(document.getElementById('cfgUberKmRate').value) || 2000);
+
+    config = {
+        startUnits: sUnits,
+        unitValue: uVal,
+        metersPerUnit: mUnit,
+        waitSecondsPerUnit: wSec,
+        minBilledUnits: minU,
+        uberKmRate: uberRate
+    };
+
+    persistConfig();
+
+    if (!running) {
+        units = config.startUnits;
+    }
+
+    document.getElementById('uberKmRateInput').value = config.uberKmRate;
+    buildTable();
+    updateUI();
+    runQuickValidator();
+    switchTab('meter');
+    alert('✅ Configuración guardada y aplicada.');
+}
+
+function setTabsLocked(locked, mode) {
+    const tabMeter = document.getElementById('tabMeter');
+    const tabUber = document.getElementById('tabUber');
+    const tabConfig = document.getElementById('tabConfig');
+
+    tabConfig.disabled = locked;
+    tabConfig.textContent = locked ? '🔒 AJUSTES' : '⚙️ AJUSTES';
+
+    tabMeter.disabled = locked && mode !== 'meter';
+    tabUber.disabled = locked && mode !== 'uber';
+
+    document.getElementById('uberKmRateInput').disabled = locked;
+}
+
+function switchTab(tab) {
+    if (running) {
+        if (tab === 'config') {
+            alert('🔒 No puedes acceder a los ajustes mientras el viaje está en curso.');
+            return;
+        }
+        if (tab !== activeMode) {
+            alert('🔒 Reinicia el viaje actual antes de cambiar de modo.');
+            return;
+        }
+    }
+
+    document.getElementById('tabMeter').classList.toggle('active', tab === 'meter');
+    document.getElementById('tabUber').classList.toggle('active', tab === 'uber');
+    document.getElementById('tabConfig').classList.toggle('active', tab === 'config');
+
+    document.getElementById('viewMeter').classList.toggle('active', tab === 'meter');
+    document.getElementById('viewUber').classList.toggle('active', tab === 'uber');
+    document.getElementById('viewConfig').classList.toggle('active', tab === 'config');
+
+    if (tab === 'config') populateConfigForm();
+}
+
+// ==========================================
+// ESCÁNER OCR (CÁMARA RÁPIDA UBER)
+// ==========================================
+async function scanOfferPhoto(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+
+    const statusEl = document.getElementById('ocrStatus');
+    const previewEl = document.getElementById('ocrPreview');
+
+    previewEl.src = URL.createObjectURL(file);
+    previewEl.style.display = 'block';
+    statusEl.style.display = 'block';
+    statusEl.textContent = '⏳ Leyendo oferta de Uber...';
+
+    try {
+        if (typeof Tesseract === 'undefined') {
+            statusEl.textContent = '⚠️ Sin conexión para cargar el lector OCR. Ingresa los datos manualmente.';
+            return;
+        }
+
+        const result = await Tesseract.recognize(file, 'spa+eng', {
+            logger: (m) => {
+                if (m.status === 'recognizing text') {
+                    statusEl.textContent = `⏳ Escaneando tarjeta... ${Math.round(m.progress * 100)}%`;
+                }
+            }
+        });
+
+        parseOfferText(result.data.text || '');
+        statusEl.textContent = '✅ Foto escaneada. Revisa el semáforo abajo.';
+    } catch (err) {
+        statusEl.textContent = '⚠️ No se pudo leer la foto. Ingresa los datos manualmente.';
+    } finally {
+        input.value = '';
+    }
+}
+
+function parseOfferText(text) {
+    const clean = text.replace(/\n/g, ' ').toLowerCase();
+
+    const copMatch = clean.match(/(\d{1,3}(?:[.,]\d{3})+)\s*cop\b/);
+    const dollarMatch = clean.match(/\$\s*(\d{1,3}(?:[.,]\d{3})+)/);
+    const rawOfferStr = copMatch ? copMatch[1] : (dollarMatch ? dollarMatch[1] : null);
+
+    if (rawOfferStr) {
+        const parsedPrice = parseInt(rawOfferStr.replace(/[.,]/g, ''), 10);
+        if (!isNaN(parsedPrice) && parsedPrice >= 1000) {
+            document.getElementById('calcOffer').value = parsedPrice;
+        }
+    }
+
+    const parenKmMatches = [...clean.matchAll(/\(\s*(\d+(?:[.,]\d+)?)\s*km\s*\)/g)].map(m =>
+        parseFloat(m[1].replace(',', '.'))
+    );
+
+    const anyKmMatches = parenKmMatches.length > 0
+        ? parenKmMatches
+        : [...clean.matchAll(/(\d+(?:[.,]\d+)?)\s*km\b/g)].map(m => parseFloat(m[1].replace(',', '.')));
+
+    if (anyKmMatches.length >= 2) {
+        document.getElementById('calcPickupKm').value = anyKmMatches[0];
+        document.getElementById('calcTripKm').value = anyKmMatches[1];
+    } else if (anyKmMatches.length === 1) {
+        document.getElementById('calcTripKm').value = anyKmMatches[0];
+    }
+
+    const multiRouteRegex = /(paradas|múltiples|multiples|varias rutas|2 paradas|3 paradas|parada adicional)/i;
+    const isMulti = multiRouteRegex.test(clean) || parenKmMatches.length > 2;
+    document.getElementById('calcRoutes').value = isMulti ? '2' : '1';
+
+    runQuickValidator();
+}
+
+// ==========================================
+// VALIDADOR DE LAS 3 REGLAS
+// ==========================================
+function setRuleUI(boxId, statusId, passed, text) {
+    const box = document.getElementById(boxId);
+    const st = document.getElementById(statusId);
+    box.className = 'rule-item ' + (passed === null ? '' : passed ? 'ok' : 'fail');
+    st.textContent = text;
+}
+
+function runQuickValidator() {
+    const pickup = parseFloat(document.getElementById('calcPickupKm').value);
+    const trip = parseFloat(document.getElementById('calcTripKm').value);
+    const offer = parseFloat(document.getElementById('calcOffer').value);
+    const routes = parseInt(document.getElementById('calcRoutes').value, 10);
+    const resultBox = document.getElementById('quickResult');
+
+    const hasPickup = !isNaN(pickup) && pickup >= 0;
+    const rule1 = hasPickup ? pickup <= 1.6 : null;
+    setRuleUI('rule1Box', 'rule1Status', rule1, hasPickup ? (rule1 ? `✅ ${pickup} km` : `❌ ${pickup} km`) : '--');
+
+    const hasDistances = hasPickup && !isNaN(trip) && trip > 0;
+    const totalKm = hasDistances ? pickup + trip : 0;
+    const requiredTotal = totalKm * config.uberKmRate;
+    const hasOffer = !isNaN(offer) && offer > 0;
+    const rule2 = (hasDistances && hasOffer) ? (offer >= requiredTotal) : null;
+    setRuleUI(
+        'rule2Box',
+        'rule2Status',
+        rule2,
+        hasDistances
+            ? (hasOffer ? `${rule2 ? '✅' : '❌'} Meta ${formatCOP(requiredTotal)}` : `Meta ${formatCOP(requiredTotal)}`)
+            : '--'
+    );
+
+    const rule3 = routes === 1;
+    setRuleUI('rule3Box', 'rule3Status', rule3, rule3 ? '✅ 1 ruta' : '❌ Varias rutas');
+
+    if (!hasDistances || !hasOffer) {
+        resultBox.className = 'uber-result';
+        resultBox.innerHTML = 'Completa <strong>Recogida</strong>, <strong>Trayecto</strong> y <strong>Oferta</strong> (o toma una foto) para evaluar las 3 reglas.';
+        return;
+    }
+
+    if (rule1 && rule2 && rule3) {
+        const diff = offer - requiredTotal;
+        resultBox.className = 'uber-result good';
+        resultBox.innerHTML = `🟢 <strong>¡LUZ VERDE — ACEPTAR!</strong><br>Cumple las 3 reglas.<br>Total: ${totalKm.toFixed(1)} km | Oferta: ${formatCOP(offer)} (+${formatCOP(diff)})`;
+    } else {
+        const motivos = [];
+        if (!rule1) motivos.push(`Recogida muy lejos (${pickup} km > 1.6 km)`);
+        if (!rule2) motivos.push(`Tarifa baja (Meta: ${formatCOP(requiredTotal)}, Oferta: ${formatCOP(offer)})`);
+        if (!rule3) motivos.push('Tiene varias rutas/paradas');
+
+        resultBox.className = 'uber-result bad';
+        resultBox.innerHTML = `🔴 <strong>¡NO ACEPTAR!</strong><br>${motivos.join('<br>')}`;
+    }
+}
+
+// ==========================================
+// CÁLCULOS Y ACTUALIZACIÓN DE INTERFAZ
+// ==========================================
+function calculateFareFromUnits(u) {
+    const raw = u * config.unitValue;
+    return Math.floor((raw + 40) / 100) * 100;
+}
+
+function getUberBilledKm(meters) {
+    const wholeMeters = Math.floor(meters);
+    if (wholeMeters <= 0) return 0;
+    return Math.ceil(wholeMeters / 1000);
+}
+
+function formatCOP(value) {
+    return '$' + Math.round(value).toLocaleString('es-CO');
+}
+
+function getExtraUnits() {
+    let extra = 0;
+    if (activeSurcharges.nocturno) extra += SURCHARGE_UNITS.nocturno;
+    if (activeSurcharges.aeropuerto) extra += SURCHARGE_UNITS.aeropuerto;
+    if (activeSurcharges.puerta) extra += SURCHARGE_UNITS.puerta;
+    return extra;
+}
+
+function updateUI() {
+    const extra = getExtraUnits();
+    const baseBilled = Math.max(config.minBilledUnits, units);
+    const totalBilledUnits = baseBilled + extra;
+    const price = calculateFareFromUnits(totalBilledUnits);
+
+    document.getElementById('displayUnits').textContent = units;
+    document.getElementById('displayBilledUnits').textContent = totalBilledUnits;
+    document.getElementById('displayPrice').textContent = formatCOP(price);
+
+    const minTag = document.getElementById('minTag');
+    if (units < config.minBilledUnits) {
+        minTag.textContent = extra > 0 ? `MÍNIMA ${config.minBilledUnits} + ${extra} REC.` : `MÍNIMA (${config.minBilledUnits} U)`;
+    } else {
+        minTag.textContent = extra > 0 ? `CON RECARGO (+${extra} U)` : 'TARIFA NORMAL';
+    }
+
+    document.getElementById('waitTitle').textContent = `Espera (${config.waitSecondsPerUnit}s)`;
+    document.getElementById('statDist').textContent = Math.floor(totalDistanceMeters) + ' m';
+    const distPct = Math.min(100, (distanceAccumulator / config.metersPerUnit) * 100);
+    document.getElementById('distBar').style.width = distPct + '%';
+
+    document.getElementById('statWait').textContent = String(waitSeconds).padStart(2, '0') + ' s';
+    const waitPct = Math.min(100, (waitSeconds / config.waitSecondsPerUnit) * 100);
+    document.getElementById('waitBar').style.width = waitPct + '%';
+
+    document.getElementById('statSpeed').textContent = Math.round(currentSpeedKmh) + ' km/h';
+
+    document.getElementById('summaryFootnote').textContent =
+        `Inicio: ${config.startUnits} U • Mínima: ${config.minBilledUnits} U (${formatCOP(calculateFareFromUnits(config.minBilledUnits))}) • $${config.unitValue}/U cada ${config.metersPerUnit} m • +1 U cada ${config.waitSecondsPerUnit} s detenido.`;
+
+    highlightTableRow(totalBilledUnits);
+
+    const billedKm = getUberBilledKm(totalDistanceMeters);
+    const uberPrice = billedKm * config.uberKmRate;
+    document.getElementById('uberDisplayKm').textContent = billedKm + ' km';
+    document.getElementById('uberDisplayPrice').textContent = formatCOP(uberPrice);
+    document.getElementById('uberRateTag').textContent = `${formatCOP(config.uberKmRate)} / KM`;
+    document.getElementById('uberStatMeters').textContent = Math.floor(totalDistanceMeters) + ' m';
+    document.getElementById('uberStatSpeed').textContent = Math.round(currentSpeedKmh) + ' km/h';
+}
+
+// ==========================================
+// CONTROL GPS
+// ==========================================
+function haversineMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const toRad = deg => deg * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+              Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+              Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+}
+
+function setStatus(text, mode = '') {
+    const bar = document.getElementById('statusBar');
+    const uberBar = document.getElementById('uberStatusBar');
+    bar.innerHTML = text;
+    bar.className = 'status-bar ' + mode;
+    uberBar.innerHTML = text;
+    uberBar.className = 'status-bar ' + mode;
+}
+
+function setGpsBadge(state, text) {
+    const badge = document.getElementById('gpsBadge');
+    document.getElementById('gpsText').textContent = text;
+    badge.className = 'gps-badge' + (state ? ' ' + state : '');
+}
+
+function startTrip(mode) {
+    if (!('geolocation' in navigator)) {
+        setGpsBadge('', 'SIN SOPORTE');
+        setStatus('⚠️ Tu navegador no soporta GPS (Geolocalización).', 'error');
+        return;
+    }
+    if (running && !paused) return;
+
+    activeMode = mode;
+    running = true;
+    paused = false;
+    gpsConnected = false;
+    lastMoveTime = Date.now();
+
+    setTabsLocked(true, mode);
+    switchTab(mode);
+
+    document.getElementById('btnStart').disabled = true;
+    document.getElementById('btnPause').disabled = false;
+    document.getElementById('btnPause').textContent = '⏸ PAUSAR';
+
+    document.getElementById('btnUberStart').disabled = true;
+    document.getElementById('btnUberPause').disabled = false;
+    document.getElementById('btnUberPause').textContent = '⏸ PAUSAR';
+
+    setGpsBadge('searching', 'BUSCANDO GPS');
+    setStatus('Solicitando permiso y señal GPS...', '');
+
+    requestWakeLock();
+
+    watchId = navigator.geolocation.watchPosition(
+        onGpsSuccess,
+        onGpsError,
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+    );
+
+    if (!timerInterval) {
+        timerInterval = setInterval(onTickSecond, 1000);
+    }
+}
+
+function onGpsSuccess(pos) {
+    if (!running || paused) return;
+
+    gpsConnected = true;
+    const { latitude, longitude, accuracy, speed } = pos.coords;
+    document.getElementById('statAcc').textContent = `Precisión: ±${Math.round(accuracy)}m`;
+    setGpsBadge('active', 'GPS ACTIVO');
+
+    if (accuracy > MAX_ACCURACY_METERS) {
+        setStatus(`Señal GPS débil (±${Math.round(accuracy)} m). Sal a cielo abierto...`, '');
+        return;
+    }
+
+    if (speed !== null && speed >= 0) {
+        currentSpeedKmh = speed * 3.6;
+    }
+
+    if (lastPosition) {
+        const dist = haversineMeters(lastPosition.latitude, lastPosition.longitude, latitude, longitude);
+
+        if (dist >= MIN_STEP_METERS) {
+            totalDistanceMeters += dist;
+            distanceAccumulator += dist;
+
+            const dtSec = Math.max(0.5, (pos.timestamp - lastPosition.timestamp) / 1000);
+            const estSpeedMs = dist / dtSec;
+            if (speed === null || speed < 0) {
+                currentSpeedKmh = estSpeedMs * 3.6;
+            }
+
+            if (estSpeedMs >= SPEED_STOP_THRESHOLD || (speed !== null && speed >= SPEED_STOP_THRESHOLD)) {
+                lastMoveTime = Date.now();
+                setStatus(
+                    activeMode === 'uber'
+                        ? '🟢 Vehículo en movimiento — sumando kilómetros enteros'
+                        : '🟢 Vehículo en movimiento — contando por distancia',
+                    'moving'
+                );
+            }
+
+            while (distanceAccumulator >= config.metersPerUnit) {
+                distanceAccumulator -= config.metersPerUnit;
+                units += 1;
+            }
+
+            lastPosition = { latitude, longitude, timestamp: pos.timestamp };
+        }
+    } else {
+        lastPosition = { latitude, longitude, timestamp: pos.timestamp };
+        lastMoveTime = Date.now();
+        setStatus('🟢 GPS conectado. Verificando estado del vehículo...', 'moving');
+    }
+
+    updateUI();
+}
+
+function onGpsError(err) {
+    gpsConnected = false;
+    setGpsBadge('', 'ERROR GPS');
+    let msg = 'Error obteniendo GPS.';
+    if (err.code === 1) msg = 'Permiso de GPS bloqueado. Revisa los permisos de ubicación en Chrome y apaga superposiciones (Panel Edge).';
+    if (err.code === 2) msg = 'Señal GPS no disponible. Activa el GPS del teléfono y sal a cielo abierto.';
+    if (err.code === 3) msg = 'Tiempo de espera GPS agotado. Verifica tu señal.';
+    setStatus('⚠️ ' + msg, 'error');
+}
+
+function onTickSecond() {
+    if (!running || paused || !gpsConnected) return;
+    if (activeMode === 'uber') return;
+
+    const secondsStill = (Date.now() - lastMoveTime) / 1000;
+    const isStopped = currentSpeedKmh < (SPEED_STOP_THRESHOLD * 3.6);
+
+    if (isStopped && secondsStill >= STILL_CONFIRM_SECONDS) {
+        waitSeconds += 1;
+        setStatus('🟡 Vehículo detenido — contando tiempo de espera', 'waiting');
+
+        if (waitSeconds >= config.waitSecondsPerUnit) {
+            waitSeconds = 0;
+            units += 1;
+        }
+        updateUI();
+    } else if (isStopped) {
+        const faltan = Math.ceil(STILL_CONFIRM_SECONDS - secondsStill);
+        setStatus(`⏳ Confirmando detención (${Math.max(1, faltan)} s)...`, '');
+    }
+}
+
+function togglePause() {
+    if (!running) return;
+    paused = !paused;
+    const text = paused ? '▶ REANUDAR' : '⏸ PAUSAR';
+    document.getElementById('btnPause').textContent = text;
+    document.getElementById('btnUberPause').textContent = text;
+
+    if (paused) {
+        setStatus('⏸ Viaje en pausa.', '');
+        currentSpeedKmh = 0;
+        updateUI();
+    } else {
+        lastPosition = null;
+        lastMoveTime = Date.now();
+        setStatus('▶ Viaje reanudado.', 'moving');
+    }
+}
+
+function resetTrip() {
+    if (running && !confirm('¿Seguro que deseas finalizar y reiniciar el viaje actual?')) {
+        return;
+    }
+
+    if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+    }
+    if (timerInterval !== null) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+    }
+    if (wakeLock !== null) {
+        try { wakeLock.release(); } catch (e) {}
+        wakeLock = null;
+    }
+
+    running = false;
+    paused = false;
+    gpsConnected = false;
+    units = config.startUnits;
+    totalDistanceMeters = 0;
+    distanceAccumulator = 0;
+    waitSeconds = 0;
+    lastPosition = null;
+    currentSpeedKmh = 0;
+
+    setTabsLocked(false, activeMode);
+
+    document.getElementById('btnStart').disabled = false;
+    document.getElementById('btnPause').disabled = true;
+    document.getElementById('btnPause').textContent = '⏸ PAUSAR';
+
+    document.getElementById('btnUberStart').disabled = false;
+    document.getElementById('btnUberPause').disabled = true;
+    document.getElementById('btnUberPause').textContent = '⏸ PAUSAR';
+
+    document.getElementById('statAcc').textContent = 'Precisión: --';
+    setGpsBadge('', 'GPS INACTIVO');
+    document.getElementById('statusBar').innerHTML = 'Presiona <strong>INICIAR VIAJE</strong> para activar el GPS.';
+    document.getElementById('statusBar').className = 'status-bar';
+    document.getElementById('uberStatusBar').innerHTML = 'Presiona <strong>INICIAR UBER GPS</strong> para medir por kilómetro entero.';
+    document.getElementById('uberStatusBar').className = 'status-bar';
+
+    updateUI();
+}
+
+function toggleSurcharge(key) {
+    activeSurcharges[key] = !activeSurcharges[key];
+    const btnMap = {
+        nocturno: 'btnNocturno',
+        aeropuerto: 'btnAeropuerto',
+        puerta: 'btnPuerta'
+    };
+    document.getElementById(btnMap[key]).classList.toggle('active', activeSurcharges[key]);
+    updateUI();
+}
+
+async function requestWakeLock() {
+    try {
+        if ('wakeLock' in navigator) {
+            wakeLock = await navigator.wakeLock.request('screen');
+        }
+    } catch (e) {}
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && running && !paused) {
+        requestWakeLock();
+    }
+});
+
+// ==========================================
+// TABLA DE TARIFAS E INICIALIZACIÓN
+// ==========================================
+function buildTable() {
+    const tbody = document.getElementById('tableBody');
+    let html = '';
+    for (let u = config.minBilledUnits; u <= 300; u++) {
+        html += `<tr id="row-${u}"><td>${u}</td><td>${formatCOP(calculateFareFromUnits(u))}</td></tr>`;
+    }
+    tbody.innerHTML = html;
+}
+
+function toggleTable() {
+    const box = document.getElementById('tableBox');
+    box.style.display = box.style.display === 'block' ? 'none' : 'block';
+}
+
+function highlightTableRow(u) {
+    const prev = document.querySelector('.table-box tr.current-row');
+    if (prev) prev.classList.remove('current-row');
+    const row = document.getElementById(`row-${u}`);
+    if (row) row.classList.add('current-row');
+}
+
+document.getElementById('cfgStartUnits').addEventListener('input', (e) => {
+    updatePillHighlight(e.target.value);
+});
+document.getElementById('uberKmRateInput').value = config.uberKmRate;
+buildTable();
+updateUI();
+runQuickValidator();
