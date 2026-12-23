@@ -10,7 +10,7 @@ if ('serviceWorker' in navigator) {
             for (const reg of regs) {
                 await reg.update();
             }
-            navigator.serviceWorker.register('./sw.js?v=11').catch(() => {});
+            navigator.serviceWorker.register('./sw.js?v=12').catch(() => {});
         } catch (e) {}
     });
 }
@@ -40,7 +40,11 @@ const DEFAULT_CONFIG = {
     metersPerUnit: 100,
     waitSecondsPerUnit: 60,
     minBilledUnits: 50,
-    uberKmRate: 2000
+    uberKmRate: 2000,
+    minRating: 4.20,
+    maxRating: 4.90,
+    minTrips: 100,
+    maxPickupKm: 1.6
 };
 
 let config = loadConfig();
@@ -112,6 +116,10 @@ function populateConfigForm() {
     document.getElementById('cfgWaitSeconds').value = config.waitSecondsPerUnit;
     document.getElementById('cfgMinUnits').value = config.minBilledUnits;
     document.getElementById('cfgUberKmRate').value = config.uberKmRate;
+    document.getElementById('cfgMinRating').value = config.minRating;
+    document.getElementById('cfgMaxRating').value = config.maxRating;
+    document.getElementById('cfgMinTrips').value = config.minTrips;
+    document.getElementById('cfgMaxPickupKm').value = config.maxPickupKm;
     updatePillHighlight(config.startUnits);
 }
 
@@ -132,13 +140,22 @@ function saveConfig() {
     const minU = Math.max(1, parseInt(document.getElementById('cfgMinUnits').value) || 50);
     const uberRate = Math.max(100, parseFloat(document.getElementById('cfgUberKmRate').value) || 2000);
 
+    const minRat = parseFloat(document.getElementById('cfgMinRating').value);
+    const maxRat = parseFloat(document.getElementById('cfgMaxRating').value);
+    const minTr = parseInt(document.getElementById('cfgMinTrips').value, 10);
+    const maxPick = parseFloat(document.getElementById('cfgMaxPickupKm').value);
+
     config = {
         startUnits: sUnits,
         unitValue: uVal,
         metersPerUnit: mUnit,
         waitSecondsPerUnit: wSec,
         minBilledUnits: minU,
-        uberKmRate: uberRate
+        uberKmRate: uberRate,
+        minRating: isNaN(minRat) ? 4.20 : Math.max(1, Math.min(5, minRat)),
+        maxRating: isNaN(maxRat) ? 4.90 : Math.max(1, Math.min(5, maxRat)),
+        minTrips: isNaN(minTr) ? 100 : Math.max(0, minTr),
+        maxPickupKm: isNaN(maxPick) ? 1.6 : Math.max(0, maxPick)
     };
 
     persistConfig();
@@ -150,9 +167,31 @@ function saveConfig() {
     document.getElementById('uberKmRateInput').value = config.uberKmRate;
     buildTable();
     updateUI();
+    updateValidatorLabels();
     runQuickValidator();
-    switchTab('meter');
+    switchTab('validator');
     alert('✅ Configuración guardada y aplicada.');
+}
+
+function updateValidatorLabels() {
+    const rMin = Number(config.minRating).toFixed(2);
+    const rMax = Number(config.maxRating).toFixed(2);
+    document.getElementById('lblRating').textContent = `★ Estrellas (${rMin} a ${rMax})`;
+    document.getElementById('ruleRatingLabel').textContent = `1. Estrellas (${rMin} – ${rMax})`;
+
+    document.getElementById('lblTrips').textContent = `Viajes / Recorridos (> ${config.minTrips})`;
+    document.getElementById('ruleTripsLabel').textContent = `2. Recorridos (> ${config.minTrips})`;
+
+    document.getElementById('lblCopKm').textContent = `COP/km est. (> ${formatCOP(config.uberKmRate)})`;
+    document.getElementById('ruleCopKmLabel').textContent = `3. COP/km est. (> ${formatCOP(config.uberKmRate)})`;
+
+    if (config.maxPickupKm > 0) {
+        document.getElementById('lblPickup').textContent = `Recogida (km ≤ ${config.maxPickupKm})`;
+        document.getElementById('rule1Label').textContent = `4. Recogida ≤ ${config.maxPickupKm} km`;
+    } else {
+        document.getElementById('lblPickup').textContent = `Recogida (km) — No bloquea`;
+        document.getElementById('rule1Label').textContent = `4. Recogida (sin límite)`;
+    }
 }
 
 function setTabsLocked(locked, mode) {
@@ -227,14 +266,12 @@ function preprocessImageForOCR(file) {
         img.onload = () => {
             const canvas = document.createElement('canvas');
             const ctx = canvas.getContext('2d');
-            // Reducir a 800px de ancho máximo para que procese en ~1-2 segundos
             const maxW = 800;
             const scale = Math.min(1, maxW / Math.max(img.width, 1));
             canvas.width = Math.round(img.width * scale);
             canvas.height = Math.round(img.height * scale);
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-            // Escala de grises + alto contraste
             const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const d = imgData.data;
             for (let i = 0; i < d.length; i += 4) {
@@ -258,7 +295,6 @@ async function scanOfferPhoto(input) {
     const statusEl = document.getElementById('ocrStatus');
     const previewEl = document.getElementById('ocrPreview');
 
-    // Limpiar valores anteriores antes de escanear
     document.getElementById('calcRating').value = '';
     document.getElementById('calcTrips').value = '';
     document.getElementById('calcCopKm').value = '';
@@ -298,7 +334,7 @@ async function scanOfferPhoto(input) {
         if (!found.copKm && (!found.pickup || !found.trip || !found.offer)) faltantes.push('COP/km est.');
 
         if (faltantes.length === 0) {
-            statusEl.textContent = `✅ Leído en ${secs}s. Revisa el semáforo abajo.`;
+            statusEl.textContent = `✅ Leído en ${secs}s.`;
         } else {
             statusEl.textContent = `⚠️ Parcial (${secs}s). Completa: ${faltantes.join(', ')}.`;
         }
@@ -307,6 +343,14 @@ async function scanOfferPhoto(input) {
     } finally {
         input.value = '';
     }
+}
+
+function normalizeKmOCR(val) {
+    // Si el OCR omitió el punto decimal en recogida/trayecto (ej: 23 -> 2.3, 155 -> 15.5)
+    if (val >= 20 && Number.isInteger(val)) {
+        return +(val / 10).toFixed(1);
+    }
+    return val;
 }
 
 function parseOfferText(text) {
@@ -353,11 +397,13 @@ function parseOfferText(text) {
 
     // 4. Buscar kilómetros (prioridad entre paréntesis como "(2.3 km)", si no cualquier "2.3 km")
     const parenKmMatches = [...clean.matchAll(/\(\s*(\d+(?:[.,]\d+)?)\s*k?m\s*\)/g)].map(m =>
-        parseFloat(m[1].replace(',', '.'))
+        normalizeKmOCR(parseFloat(m[1].replace(',', '.')))
     );
     const anyKmMatches = parenKmMatches.length > 0
         ? parenKmMatches
-        : [...clean.matchAll(/(\d+(?:[.,]\d+)?)\s*km\b/g)].map(m => parseFloat(m[1].replace(',', '.')));
+        : [...clean.matchAll(/(\d+(?:[.,]\d+)?)\s*km\b/g)].map(m =>
+            normalizeKmOCR(parseFloat(m[1].replace(',', '.')))
+        );
 
     if (anyKmMatches.length >= 2) {
         document.getElementById('calcPickupKm').value = anyKmMatches[0];
@@ -379,7 +425,7 @@ function parseOfferText(text) {
 }
 
 // ==========================================
-// VALIDADOR DE REGLAS
+// VALIDADOR DE REGLAS (CONFIGURABLES)
 // ==========================================
 function setRuleUI(boxId, statusId, passed, text) {
     const box = document.getElementById(boxId);
@@ -398,9 +444,9 @@ function runQuickValidator() {
     const routes = parseInt(document.getElementById('calcRoutes').value, 10);
     const resultBox = document.getElementById('quickResult');
 
-    // Regla 1: Estrellas entre 4.20 y 4.90 (máx 4.90, mín 4.20)
+    // Regla 1: Estrellas entre minRating y maxRating
     const hasRating = !isNaN(rating) && rating > 0;
-    const ruleRating = hasRating ? (rating >= 4.20 && rating <= 4.90) : null;
+    const ruleRating = hasRating ? (rating >= config.minRating && rating <= config.maxRating) : null;
     setRuleUI(
         'ruleRatingBox',
         'ruleRatingStatus',
@@ -408,9 +454,9 @@ function runQuickValidator() {
         hasRating ? (ruleRating ? `✅ ★ ${rating.toFixed(2)}` : `❌ ★ ${rating.toFixed(2)}`) : '--'
     );
 
-    // Regla 2: Recorridos > 100
+    // Regla 2: Recorridos > minTrips
     const hasTrips = !isNaN(trips) && trips >= 0;
-    const ruleTrips = hasTrips ? (trips > 100) : null;
+    const ruleTrips = hasTrips ? (trips > config.minTrips) : null;
     setRuleUI(
         'ruleTripsBox',
         'ruleTripsStatus',
@@ -418,7 +464,7 @@ function runQuickValidator() {
         hasTrips ? (ruleTrips ? `✅ ${trips}` : `❌ ${trips}`) : '--'
     );
 
-    // Regla 3: COP/km est. > $2.000 (usa el campo directo o lo calcula si hay oferta + km)
+    // Regla 3: COP/km est. > uberKmRate
     let effectiveCopKm = !isNaN(copKmInput) && copKmInput > 0 ? copKmInput : NaN;
     if (isNaN(effectiveCopKm) && !isNaN(offer) && offer > 0 && !isNaN(pickup) && pickup >= 0 && !isNaN(trip) && trip > 0) {
         effectiveCopKm = offer / (pickup + trip);
@@ -432,10 +478,17 @@ function runQuickValidator() {
         hasCopKm ? `${ruleCopKm ? '✅' : '❌'} ${formatCOP(effectiveCopKm)}/km` : '--'
     );
 
-    // Regla 4: Recogida <= 1.6 km (opcional si no se digitó)
+    // Regla 4: Recogida <= maxPickupKm (si maxPickupKm es 0, no bloquea)
     const hasPickup = !isNaN(pickup) && pickup >= 0;
-    const rule1 = hasPickup ? pickup <= 1.6 : null;
-    setRuleUI('rule1Box', 'rule1Status', rule1, hasPickup ? (rule1 ? `✅ ${pickup} km` : `❌ ${pickup} km`) : '--');
+    const rule1 = (config.maxPickupKm > 0 && hasPickup) ? (pickup <= config.maxPickupKm) : null;
+    setRuleUI(
+        'rule1Box',
+        'rule1Status',
+        rule1,
+        hasPickup
+            ? (config.maxPickupKm > 0 ? (rule1 ? `✅ ${pickup} km` : `❌ ${pickup} km`) : `${pickup} km`)
+            : '--'
+    );
 
     // Regla 5: Solo 1 ruta
     const rule3 = routes === 1;
@@ -449,16 +502,20 @@ function runQuickValidator() {
 
     const motivos = [];
     if (ruleRating === false) {
-        motivos.push(rating > 4.90 ? `Estrellas muy altas (★ ${rating.toFixed(2)} > 4.90)` : `Estrellas bajas (★ ${rating.toFixed(2)} < 4.20)`);
+        motivos.push(
+            rating > config.maxRating
+                ? `Estrellas muy altas (★ ${rating.toFixed(2)} > ${Number(config.maxRating).toFixed(2)})`
+                : `Estrellas bajas (★ ${rating.toFixed(2)} < ${Number(config.minRating).toFixed(2)})`
+        );
     }
     if (ruleTrips === false) {
-        motivos.push(`Pocos recorridos (${trips} ≤ 100)`);
+        motivos.push(`Pocos recorridos (${trips} ≤ ${config.minTrips})`);
     }
     if (ruleCopKm === false) {
         motivos.push(`Tarifa baja (${formatCOP(effectiveCopKm)}/km ≤ ${formatCOP(config.uberKmRate)}/km)`);
     }
     if (rule1 === false) {
-        motivos.push(`Recogida muy lejos (${pickup} km > 1.6 km)`);
+        motivos.push(`Recogida muy lejos (${pickup} km > ${config.maxPickupKm} km)`);
     }
     if (!rule3) {
         motivos.push('Tiene varias rutas/paradas');
@@ -829,4 +886,5 @@ document.getElementById('cfgStartUnits').addEventListener('input', (e) => {
 document.getElementById('uberKmRateInput').value = config.uberKmRate;
 buildTable();
 updateUI();
+updateValidatorLabels();
 runQuickValidator();
