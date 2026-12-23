@@ -373,20 +373,22 @@ function parseOfferText(text) {
         }
     }
 
-    // 2. Valor COP/km est.: ej. "2.057 COP/km est." o "2,057 cop/km"
-    const copKmMatch = clean.match(/(\d{1,3}(?:[.,]\d{3})+|\d{3,5})\s*cop\s*\/\s*km/);
-    if (copKmMatch) {
-        const copKmVal = parseInt(copKmMatch[1].replace(/[.,]/g, ''), 10);
-        if (!isNaN(copKmVal) && copKmVal >= 100) {
-            document.getElementById('calcCopKm').value = copKmVal;
-            found.copKm = true;
-        }
+    // 2. Valor COP/km est.: acepta "2.057 COP/km est." o "2,057 cop/km o "$1.390/km est."
+const copKmMatch = clean.match(/(?:\$\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{3,5})\s*(?:cop)?\s*\/\s*km/);
+if (copKmMatch) {
+    const copKmVal = parseInt(copKmMatch[1].replace(/[.,]/g, ''), 10);
+    if (!isNaN(copKmVal) && copKmVal >= 100) {
+        document.getElementById('calcCopKm').value = copKmVal;
+        found.copKm = true;
     }
+}
 
-    // 3. Buscar oferta total en COP (sin confundir con COP/km)
-    const copMatch = clean.match(/(\d{1,3}(?:[.,]\d{3})+|\d{4,6})\s*cop(?!\s*\/)/);
-    const dollarMatch = clean.match(/\$\s*(\d{1,3}(?:[.,]\d{3})+|\d{4,6})/);
-    const rawOfferStr = copMatch ? copMatch[1] : (dollarMatch ? dollarMatch[1] : null);
+// 3. Buscar oferta total en COP (ignorando los que llevan "/km")
+const copMatch = clean.match(/(\d{1,3}(?:[.,]\d{3})+|\d{4,6})\s*cop(?!\s*\/)/);
+const dollarMatch = clean.match(/\$\s*(\d{1,3}(?:[.,]\d{3})+|\d{4,6})(?!\s*(?:cop)?\s*\/)/);
+const rawOfferStr = copMatch ? copMatch[1] : (dollarMatch ? dollarMatch[1] : null);
+
+    
 
     if (rawOfferStr) {
         const parsedPrice = parseInt(rawOfferStr.replace(/[.,]/g, ''), 10);
