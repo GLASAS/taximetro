@@ -12,7 +12,7 @@
     <meta name="apple-mobile-web-app-title" content="Taxímetro GPS">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#0f1115">
-    <title>Taxímetro GPS Digital Pro</title>
+    <title>Taxímetro GPS & Validador Uber</title>
     <style>
         :root {
             --bg-dark: #0f1115;
@@ -79,13 +79,13 @@
         }
 
         .header h1 {
-            font-size: 1.1rem;
+            font-size: 1.05rem;
             color: var(--yellow);
             letter-spacing: 0.5px;
         }
 
         .gps-badge {
-            font-size: 0.76rem;
+            font-size: 0.74rem;
             font-weight: 700;
             padding: 4px 10px;
             border-radius: 20px;
@@ -138,8 +138,8 @@
 
         .tabs {
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 8px;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 6px;
             background: var(--panel-bg);
             padding: 6px;
             border-radius: 12px;
@@ -150,12 +150,13 @@
             background: transparent;
             border: none;
             color: var(--text-muted);
-            padding: 10px;
+            padding: 10px 4px;
             border-radius: 8px;
             font-weight: 700;
-            font-size: 0.85rem;
+            font-size: 0.78rem;
             cursor: pointer;
             transition: 0.2s;
+            text-align: center;
         }
 
         .tab-btn.active {
@@ -203,16 +204,16 @@
         }
 
         .label {
-            font-size: 0.78rem;
+            font-size: 0.75rem;
             text-transform: uppercase;
             color: var(--text-muted);
-            letter-spacing: 1px;
+            letter-spacing: 0.8px;
             margin-bottom: 4px;
         }
 
         .value-price {
             font-family: 'Courier New', Courier, monospace;
-            font-size: 2.9rem;
+            font-size: 2.8rem;
             font-weight: 900;
             color: var(--green);
             line-height: 1;
@@ -221,11 +222,19 @@
 
         .value-units {
             font-family: 'Courier New', Courier, monospace;
-            font-size: 2.8rem;
+            font-size: 2.6rem;
             font-weight: 900;
             color: var(--red);
             line-height: 1;
             text-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
+        }
+
+        .value-km {
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 2.6rem;
+            font-weight: 900;
+            color: var(--blue);
+            line-height: 1;
         }
 
         .min-tag {
@@ -308,18 +317,32 @@
             background: rgba(239, 68, 68, 0.1);
         }
 
-        .surcharges {
+        .surcharges, .config-card {
             background: var(--panel-bg);
             border: 1px solid #2a2f3a;
             border-radius: 14px;
             padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .config-card {
+            padding: 16px;
+            gap: 14px;
+        }
+
+        .config-card h2 {
+            font-size: 1rem;
+            color: var(--yellow);
+            border-bottom: 1px solid #2a2f3a;
+            padding-bottom: 8px;
         }
 
         .surcharges-title {
             font-size: 0.78rem;
             color: var(--text-muted);
             text-transform: uppercase;
-            margin-bottom: 8px;
             font-weight: 600;
         }
 
@@ -390,23 +413,6 @@
         .btn:disabled {
             opacity: 0.45;
             cursor: not-allowed;
-        }
-
-        .config-card {
-            background: var(--panel-bg);
-            border: 1px solid #2a2f3a;
-            border-radius: 14px;
-            padding: 16px;
-            display: flex;
-            flex-direction: column;
-            gap: 14px;
-        }
-
-        .config-card h2 {
-            font-size: 1rem;
-            color: var(--yellow);
-            border-bottom: 1px solid #2a2f3a;
-            padding-bottom: 8px;
         }
 
         .form-group {
@@ -522,6 +528,28 @@
             font-weight: bold;
         }
 
+        .uber-result {
+            background: #0f1115;
+            border: 1px solid #334155;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 0.85rem;
+            line-height: 1.45;
+            text-align: center;
+        }
+
+        .uber-result.good {
+            border-color: var(--green);
+            background: rgba(34, 197, 94, 0.12);
+            color: #86efac;
+        }
+
+        .uber-result.bad {
+            border-color: var(--red);
+            background: rgba(239, 68, 68, 0.12);
+            color: #fca5a5;
+        }
+
         .footnote {
             font-size: 0.72rem;
             color: #64748b;
@@ -537,7 +565,7 @@
     <div class="header">
         <div class="header-brand">
             <img src="tax.jpg" alt="Icono Taxímetro">
-            <h1>TAXÍMETRO GPS</h1>
+            <h1>TAXÍMETRO & UBER</h1>
         </div>
         <div class="gps-badge" id="gpsBadge">
             <span class="gps-dot"></span>
@@ -545,15 +573,15 @@
         </div>
     </div>
 
-    <!-- Banner de instalación automática en Android -->
     <div class="install-banner" id="installBanner">
-        <span>📲 Instala <strong>Taxímetro GPS</strong> en tu celular como app</span>
+        <span>📲 Instala <strong>Taxímetro GPS</strong> en tu celular</span>
         <button class="btn-install" id="btnInstallApp" onclick="installPWA()">INSTALAR</button>
     </div>
 
     <div class="tabs">
         <button class="tab-btn active" id="tabMeter" onclick="switchTab('meter')">🚕 TAXÍMETRO</button>
-        <button class="tab-btn" id="tabConfig" onclick="switchTab('config')">⚙️ CONFIGURACIÓN</button>
+        <button class="tab-btn" id="tabUber" onclick="switchTab('uber')">🚗 UBER / KM</button>
+        <button class="tab-btn" id="tabConfig" onclick="switchTab('config')">⚙️ AJUSTES</button>
     </div>
 
     <!-- MÓDULO 1: TAXÍMETRO -->
@@ -623,9 +651,9 @@
         </div>
 
         <div class="controls">
-            <button class="btn btn-start" id="btnStart" onclick="startMeter()">▶ INICIAR VIAJE</button>
+            <button class="btn btn-start" id="btnStart" onclick="startTrip('meter')">▶ INICIAR VIAJE</button>
             <button class="btn btn-pause" id="btnPause" onclick="togglePause()" disabled>⏸ PAUSAR</button>
-            <button class="btn btn-reset" id="btnReset" onclick="resetMeter()">↺ REINICIAR</button>
+            <button class="btn btn-reset" id="btnReset" onclick="resetTrip()">↺ REINICIAR</button>
         </div>
 
         <button class="btn-table" onclick="toggleTable()">📋 Ver / Ocultar tabla de tarifas (50 a 300+)</button>
@@ -646,7 +674,68 @@
         </div>
     </div>
 
-    <!-- MÓDULO 2: CONFIGURACIÓN -->
+    <!-- MÓDULO 2: VALIDADOR UBER / KM (SOLO ENTEROS) -->
+    <div class="module-view" id="viewUber">
+        <div class="meter-screen">
+            <div class="display-row">
+                <div>
+                    <div class="label">Total Carrera (Uber / KM)</div>
+                    <div class="value-price" id="uberDisplayPrice">$0</div>
+                </div>
+                <div class="min-tag" id="uberRateTag">$2.000 / KM</div>
+            </div>
+
+            <div class="display-row">
+                <div>
+                    <div class="label">Kilómetros Cobrados</div>
+                    <div class="value-km" id="uberDisplayKm">0 km</div>
+                </div>
+                <div style="text-align: right;">
+                    <div class="label">Metros / Vel.</div>
+                    <div style="font-size: 1.05rem; font-weight: 700; color: var(--text-main); font-family: monospace;" id="uberStatMeters">0 m</div>
+                    <div style="font-size: 0.78rem; color: var(--text-muted); font-family: monospace;" id="uberStatSpeed">0 km/h</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="status-bar" id="uberStatusBar">
+            Presiona <strong>INICIAR UBER GPS</strong> para medir por kilómetro entero.
+        </div>
+
+        <div class="surcharges">
+            <div class="surcharges-title">Tarifa por Kilómetro ($ COP)</div>
+            <div class="form-group">
+                <input type="number" id="uberKmRateInput" class="form-control" min="100" step="100" value="2000" inputmode="numeric" onchange="saveUberRate()">
+                <small>1–1.000 m = 1 km ($2.000) • 1.001–2.000 m = 2 km ($4.000) • 2.001–3.000 m = 3 km ($6.000).</small>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="btn btn-start" id="btnUberStart" onclick="startTrip('uber')">▶ INICIAR UBER GPS</button>
+            <button class="btn btn-pause" id="btnUberPause" onclick="togglePause()" disabled>⏸ PAUSAR</button>
+            <button class="btn btn-reset" id="btnUberReset" onclick="resetTrip()">↺ REINICIAR</button>
+        </div>
+
+        <!-- Calculadora rápida antes de aceptar una carrera -->
+        <div class="config-card">
+            <h2>🧮 Validador rápido (antes de aceptar)</h2>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                <div class="form-group">
+                    <label>Distancia (km)</label>
+                    <input type="number" id="calcKm" class="form-control" step="1" min="0" placeholder="Ej: 8" inputmode="decimal" oninput="runQuickValidator()">
+                </div>
+                <div class="form-group">
+                    <label>Oferta Uber ($)</label>
+                    <input type="number" id="calcOffer" class="form-control" step="100" min="0" placeholder="Ej: 18000" inputmode="numeric" oninput="runQuickValidator()">
+                </div>
+            </div>
+            <div class="uber-result" id="quickResult">
+                Ingresa los kilómetros y el valor ofrecido para validar si te conviene.
+            </div>
+        </div>
+    </div>
+
+    <!-- MÓDULO 3: CONFIGURACIÓN -->
     <div class="module-view" id="viewConfig">
         <div class="config-card">
             <h2>⚙️ Ajuste de Parámetros y Tarifas</h2>
@@ -659,7 +748,7 @@
                     <button type="button" class="pill-btn" id="pill28" onclick="selectStartUnits(28)">28 U</button>
                 </div>
                 <input type="number" id="cfgStartUnits" class="form-control" min="1" max="100" value="25" inputmode="numeric">
-                <small>Valor en el que arranca el contador al iniciar o reiniciar el viaje.</small>
+                <small>Valor en el que arranca el contador del taxímetro.</small>
             </div>
 
             <div class="form-group">
@@ -684,6 +773,12 @@
                 <label>Carrera mínima (Unidades facturadas)</label>
                 <input type="number" id="cfgMinUnits" class="form-control" min="1" step="1" value="50" inputmode="numeric">
                 <small>Aunque el contador esté por debajo, cobrará mínimo estas unidades (50 U = $4.500).</small>
+            </div>
+
+            <div class="form-group">
+                <label>Valor por Kilómetro Uber ($ COP)</label>
+                <input type="number" id="cfgUberKmRate" class="form-control" min="100" step="100" value="2000" inputmode="numeric">
+                <small>Tarifa por defecto para validar carreras en Uber.</small>
             </div>
 
             <button class="btn-save" onclick="saveConfig()">💾 GUARDAR Y APLICAR</button>
@@ -720,22 +815,23 @@
     }
 
     // ==========================================
-    // CONFIGURACIÓN Y ESTADO DEL TAXÍMETRO
+    // CONFIGURACIÓN Y ESTADO
     // ==========================================
     const DEFAULT_CONFIG = {
         startUnits: 25,
         unitValue: 90,
         metersPerUnit: 100,
         waitSecondsPerUnit: 60,
-        minBilledUnits: 50
+        minBilledUnits: 50,
+        uberKmRate: 2000
     };
 
     let config = loadConfig();
 
     const MAX_ACCURACY_METERS = 35;
     const MIN_STEP_METERS = 4;
-    const SPEED_STOP_THRESHOLD = 1.2; // m/s (~4.3 km/h)
-    const STILL_CONFIRM_SECONDS = 3;  // Confirmación estricta de 3 segundos quieto
+    const SPEED_STOP_THRESHOLD = 1.2;
+    const STILL_CONFIRM_SECONDS = 3;
 
     const SURCHARGE_UNITS = {
         nocturno: 24,
@@ -745,6 +841,7 @@
 
     let running = false;
     let paused = false;
+    let activeMode = 'meter';
     let gpsConnected = false;
     let watchId = null;
     let timerInterval = null;
@@ -767,10 +864,16 @@
 
     function loadConfig() {
         try {
-            const saved = localStorage.getItem('taximetro_gps_config_v2');
+            const saved = localStorage.getItem('taximetro_gps_config_v4');
             if (saved) return { ...DEFAULT_CONFIG, ...JSON.parse(saved) };
         } catch (e) {}
         return { ...DEFAULT_CONFIG };
+    }
+
+    function persistConfig() {
+        try {
+            localStorage.setItem('taximetro_gps_config_v4', JSON.stringify(config));
+        } catch (e) {}
     }
 
     function selectStartUnits(val) {
@@ -791,7 +894,17 @@
         document.getElementById('cfgMetersPerUnit').value = config.metersPerUnit;
         document.getElementById('cfgWaitSeconds').value = config.waitSecondsPerUnit;
         document.getElementById('cfgMinUnits').value = config.minBilledUnits;
+        document.getElementById('cfgUberKmRate').value = config.uberKmRate;
         updatePillHighlight(config.startUnits);
+    }
+
+    function saveUberRate() {
+        if (running) return;
+        const rate = Math.max(100, parseFloat(document.getElementById('uberKmRateInput').value) || 2000);
+        config.uberKmRate = rate;
+        persistConfig();
+        updateUI();
+        runQuickValidator();
     }
 
     function saveConfig() {
@@ -800,55 +913,85 @@
         const mUnit = Math.max(10, parseInt(document.getElementById('cfgMetersPerUnit').value) || 100);
         const wSec = Math.max(5, parseInt(document.getElementById('cfgWaitSeconds').value) || 60);
         const minU = Math.max(1, parseInt(document.getElementById('cfgMinUnits').value) || 50);
+        const uberRate = Math.max(100, parseFloat(document.getElementById('cfgUberKmRate').value) || 2000);
 
         config = {
             startUnits: sUnits,
             unitValue: uVal,
             metersPerUnit: mUnit,
             waitSecondsPerUnit: wSec,
-            minBilledUnits: minU
+            minBilledUnits: minU,
+            uberKmRate: uberRate
         };
 
-        try {
-            localStorage.setItem('taximetro_gps_config_v2', JSON.stringify(config));
-        } catch (e) {}
+        persistConfig();
 
         if (!running) {
             units = config.startUnits;
         }
 
+        document.getElementById('uberKmRateInput').value = config.uberKmRate;
         buildTable();
         updateUI();
+        runQuickValidator();
         switchTab('meter');
         alert('✅ Configuración guardada y aplicada.');
     }
 
-    function setConfigTabLocked(locked) {
+    function setTabsLocked(locked, mode) {
+        const tabMeter = document.getElementById('tabMeter');
+        const tabUber = document.getElementById('tabUber');
         const tabConfig = document.getElementById('tabConfig');
+
         tabConfig.disabled = locked;
-        tabConfig.textContent = locked ? '🔒 CONFIGURACIÓN' : '⚙️ CONFIGURACIÓN';
+        tabConfig.textContent = locked ? '🔒 AJUSTES' : '⚙️ AJUSTES';
+
+        tabMeter.disabled = locked && mode !== 'meter';
+        tabUber.disabled = locked && mode !== 'uber';
+
+        document.getElementById('uberKmRateInput').disabled = locked;
     }
 
     function switchTab(tab) {
-        if (tab === 'config' && running) {
-            alert('🔒 No puedes acceder a la configuración mientras el viaje está en curso. Reinicia el viaje para modificar las tarifas.');
-            return;
+        if (running) {
+            if (tab === 'config') {
+                alert('🔒 No puedes acceder a los ajustes mientras el viaje está en curso.');
+                return;
+            }
+            if (tab !== activeMode) {
+                alert('🔒 Reinicia el viaje actual antes de cambiar de modo.');
+                return;
+            }
         }
 
         document.getElementById('tabMeter').classList.toggle('active', tab === 'meter');
+        document.getElementById('tabUber').classList.toggle('active', tab === 'uber');
         document.getElementById('tabConfig').classList.toggle('active', tab === 'config');
+
         document.getElementById('viewMeter').classList.toggle('active', tab === 'meter');
+        document.getElementById('viewUber').classList.toggle('active', tab === 'uber');
         document.getElementById('viewConfig').classList.toggle('active', tab === 'config');
+
         if (tab === 'config') populateConfigForm();
     }
 
+    // ==========================================
+    // CÁLCULOS DE TARIFA (KM ENTERO EN UBER)
+    // ==========================================
     function calculateFareFromUnits(u) {
         const raw = u * config.unitValue;
         return Math.floor((raw + 40) / 100) * 100;
     }
 
+    function getUberBilledKm(meters) {
+        const wholeMeters = Math.floor(meters);
+        if (wholeMeters <= 0) return 0;
+        // 1 a 1000 m = 1 km | 1001 a 2000 m = 2 km | 2001 a 3000 m = 3 km ...
+        return Math.ceil(wholeMeters / 1000);
+    }
+
     function formatCOP(value) {
-        return '$' + value.toLocaleString('es-CO');
+        return '$' + Math.round(value).toLocaleString('es-CO');
     }
 
     function getExtraUnits() {
@@ -860,6 +1003,7 @@
     }
 
     function updateUI() {
+        // --- UI Taxímetro ---
         const extra = getExtraUnits();
         const baseBilled = Math.max(config.minBilledUnits, units);
         const totalBilledUnits = baseBilled + extra;
@@ -885,12 +1029,52 @@
         const waitPct = Math.min(100, (waitSeconds / config.waitSecondsPerUnit) * 100);
         document.getElementById('waitBar').style.width = waitPct + '%';
 
-        document.getElementById('statSpeed').textContent = currentSpeedKmh.toFixed(1) + ' km/h';
+        document.getElementById('statSpeed').textContent = Math.round(currentSpeedKmh) + ' km/h';
 
         document.getElementById('summaryFootnote').textContent =
             `Inicio: ${config.startUnits} U • Mínima: ${config.minBilledUnits} U (${formatCOP(calculateFareFromUnits(config.minBilledUnits))}) • $${config.unitValue}/U cada ${config.metersPerUnit} m • +1 U cada ${config.waitSecondsPerUnit} s detenido.`;
 
         highlightTableRow(totalBilledUnits);
+
+        // --- UI Uber / KM (Solo Enteros) ---
+        const billedKm = getUberBilledKm(totalDistanceMeters);
+        const uberPrice = billedKm * config.uberKmRate;
+        document.getElementById('uberDisplayKm').textContent = billedKm + ' km';
+        document.getElementById('uberDisplayPrice').textContent = formatCOP(uberPrice);
+        document.getElementById('uberRateTag').textContent = `${formatCOP(config.uberKmRate)} / KM`;
+        document.getElementById('uberStatMeters').textContent = Math.floor(totalDistanceMeters) + ' m';
+        document.getElementById('uberStatSpeed').textContent = Math.round(currentSpeedKmh) + ' km/h';
+    }
+
+    function runQuickValidator() {
+        const rawKm = parseFloat(document.getElementById('calcKm').value);
+        const offer = parseFloat(document.getElementById('calcOffer').value);
+        const box = document.getElementById('quickResult');
+
+        if (!rawKm || rawKm <= 0) {
+            box.className = 'uber-result';
+            box.textContent = 'Ingresa los kilómetros y el valor ofrecido para validar si te conviene.';
+            return;
+        }
+
+        const billedKm = Math.ceil(rawKm);
+        const expected = billedKm * config.uberKmRate;
+
+        if (!offer || offer <= 0) {
+            box.className = 'uber-result';
+            box.innerHTML = `Cobrando <strong>${billedKm} km</strong> a ${formatCOP(config.uberKmRate)}/km: <strong>${formatCOP(expected)}</strong>`;
+            return;
+        }
+
+        const realPerKm = offer / billedKm;
+        const diff = offer - expected;
+        if (offer >= expected) {
+            box.className = 'uber-result good';
+            box.innerHTML = `✅ <strong>¡CONVIENE!</strong> (${billedKm} km enteros) → <strong>${formatCOP(realPerKm)}/km</strong>.<br>Meta: ${formatCOP(expected)} (Extra: +${formatCOP(diff)})`;
+        } else {
+            box.className = 'uber-result bad';
+            box.innerHTML = `⚠️ <strong>BAJA TARIFA:</strong> (${billedKm} km enteros) → <strong>${formatCOP(realPerKm)}/km</strong>.<br>Meta: ${formatCOP(expected)} (Faltan: ${formatCOP(Math.abs(diff))})`;
+        }
     }
 
     function haversineMeters(lat1, lon1, lat2, lon2) {
@@ -907,8 +1091,11 @@
 
     function setStatus(text, mode = '') {
         const bar = document.getElementById('statusBar');
+        const uberBar = document.getElementById('uberStatusBar');
         bar.innerHTML = text;
         bar.className = 'status-bar ' + mode;
+        uberBar.innerHTML = text;
+        uberBar.className = 'status-bar ' + mode;
     }
 
     function setGpsBadge(state, text) {
@@ -917,7 +1104,7 @@
         badge.className = 'gps-badge' + (state ? ' ' + state : '');
     }
 
-    function startMeter() {
+    function startTrip(mode) {
         if (!('geolocation' in navigator)) {
             setGpsBadge('', 'SIN SOPORTE');
             setStatus('⚠️ Tu navegador no soporta GPS (Geolocalización).', 'error');
@@ -925,18 +1112,23 @@
         }
         if (running && !paused) return;
 
+        activeMode = mode;
         running = true;
         paused = false;
         gpsConnected = false;
         lastMoveTime = Date.now();
 
-        // Bloquear acceso a configuración al iniciar el viaje
-        setConfigTabLocked(true);
-        switchTab('meter');
+        setTabsLocked(true, mode);
+        switchTab(mode);
 
         document.getElementById('btnStart').disabled = true;
         document.getElementById('btnPause').disabled = false;
         document.getElementById('btnPause').textContent = '⏸ PAUSAR';
+
+        document.getElementById('btnUberStart').disabled = true;
+        document.getElementById('btnUberPause').disabled = false;
+        document.getElementById('btnUberPause').textContent = '⏸ PAUSAR';
+
         setGpsBadge('searching', 'BUSCANDO GPS');
         setStatus('Solicitando permiso y señal GPS...', '');
 
@@ -985,7 +1177,12 @@
 
                 if (estSpeedMs >= SPEED_STOP_THRESHOLD || (speed !== null && speed >= SPEED_STOP_THRESHOLD)) {
                     lastMoveTime = Date.now();
-                    setStatus('🟢 Vehículo en movimiento — contando por distancia', 'moving');
+                    setStatus(
+                        activeMode === 'uber'
+                            ? '🟢 Vehículo en movimiento — sumando kilómetros enteros'
+                            : '🟢 Vehículo en movimiento — contando por distancia',
+                        'moving'
+                    );
                 }
 
                 while (distanceAccumulator >= config.metersPerUnit) {
@@ -1016,6 +1213,7 @@
 
     function onTickSecond() {
         if (!running || paused || !gpsConnected) return;
+        if (activeMode === 'uber') return;
 
         const secondsStill = (Date.now() - lastMoveTime) / 1000;
         const isStopped = currentSpeedKmh < (SPEED_STOP_THRESHOLD * 3.6);
@@ -1038,22 +1236,23 @@
     function togglePause() {
         if (!running) return;
         paused = !paused;
-        const btn = document.getElementById('btnPause');
+        const text = paused ? '▶ REANUDAR' : '⏸ PAUSAR';
+        document.getElementById('btnPause').textContent = text;
+        document.getElementById('btnUberPause').textContent = text;
+
         if (paused) {
-            btn.textContent = '▶ REANUDAR';
             setStatus('⏸ Viaje en pausa.', '');
             currentSpeedKmh = 0;
             updateUI();
         } else {
-            btn.textContent = '⏸ PAUSAR';
             lastPosition = null;
             lastMoveTime = Date.now();
             setStatus('▶ Viaje reanudado.', 'moving');
         }
     }
 
-    function resetMeter() {
-        if (running && !confirm(`¿Seguro que deseas reiniciar el taxímetro a ${config.startUnits} unidades?`)) {
+    function resetTrip() {
+        if (running && !confirm('¿Seguro que deseas finalizar y reiniciar el viaje actual?')) {
             return;
         }
 
@@ -1080,15 +1279,22 @@
         lastPosition = null;
         currentSpeedKmh = 0;
 
-        // Desbloquear acceso a configuración al reiniciar el viaje
-        setConfigTabLocked(false);
+        setTabsLocked(false, activeMode);
 
         document.getElementById('btnStart').disabled = false;
         document.getElementById('btnPause').disabled = true;
         document.getElementById('btnPause').textContent = '⏸ PAUSAR';
+
+        document.getElementById('btnUberStart').disabled = false;
+        document.getElementById('btnUberPause').disabled = true;
+        document.getElementById('btnUberPause').textContent = '⏸ PAUSAR';
+
         document.getElementById('statAcc').textContent = 'Precisión: --';
         setGpsBadge('', 'GPS INACTIVO');
-        setStatus('Presiona <strong>INICIAR VIAJE</strong> para activar el GPS.', '');
+        document.getElementById('statusBar').innerHTML = 'Presiona <strong>INICIAR VIAJE</strong> para activar el GPS.';
+        document.getElementById('statusBar').className = 'status-bar';
+        document.getElementById('uberStatusBar').innerHTML = 'Presiona <strong>INICIAR UBER GPS</strong> para medir por kilómetro entero.';
+        document.getElementById('uberStatusBar').className = 'status-bar';
 
         updateUI();
     }
@@ -1142,6 +1348,7 @@
     document.getElementById('cfgStartUnits').addEventListener('input', (e) => {
         updatePillHighlight(e.target.value);
     });
+    document.getElementById('uberKmRateInput').value = config.uberKmRate;
     buildTable();
     updateUI();
 </script>
