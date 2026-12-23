@@ -10,7 +10,7 @@ if ('serviceWorker' in navigator) {
             for (const reg of regs) {
                 await reg.update();
             }
-            navigator.serviceWorker.register('./sw.js?v=12').catch(() => {});
+            navigator.serviceWorker.register('./sw.js?v=13').catch(() => {});
         } catch (e) {}
     });
 }
@@ -332,6 +332,7 @@ async function scanOfferPhoto(input) {
         if (!found.rating) faltantes.push('Estrellas');
         if (!found.trips) faltantes.push('Recorridos');
         if (!found.copKm && (!found.pickup || !found.trip || !found.offer)) faltantes.push('COP/km est.');
+        if (config.maxPickupKm > 0 && !found.pickup) faltantes.push('Recogida');
 
         if (faltantes.length === 0) {
             statusEl.textContent = `✅ Leído en ${secs}s.`;
@@ -411,8 +412,9 @@ function parseOfferText(text) {
         found.pickup = true;
         found.trip = true;
     } else if (anyKmMatches.length === 1) {
-        document.getElementById('calcTripKm').value = anyKmMatches[0];
-        found.trip = true;
+        // Si solo se detectó 1 distancia, SIEMPRE es la Recogida (primera línea de la tarjeta)
+        document.getElementById('calcPickupKm').value = anyKmMatches[0];
+        found.pickup = true;
     }
 
     // 5. Detectar si tiene varias paradas
@@ -425,7 +427,7 @@ function parseOfferText(text) {
 }
 
 // ==========================================
-// VALIDADOR DE REGLAS (CONFIGURABLES)
+// VALIDADOR DE REGLAS (ESTRICTAS Y CONFIGURABLES)
 // ==========================================
 function setRuleUI(boxId, statusId, passed, text) {
     const box = document.getElementById(boxId);
@@ -478,7 +480,7 @@ function runQuickValidator() {
         hasCopKm ? `${ruleCopKm ? '✅' : '❌'} ${formatCOP(effectiveCopKm)}/km` : '--'
     );
 
-    // Regla 4: Recogida <= maxPickupKm (si maxPickupKm es 0, no bloquea)
+    // Regla 4: Recogida <= maxPickupKm (OBLIGATORIA si maxPickupKm > 0)
     const hasPickup = !isNaN(pickup) && pickup >= 0;
     const rule1 = (config.maxPickupKm > 0 && hasPickup) ? (pickup <= config.maxPickupKm) : null;
     setRuleUI(
@@ -494,9 +496,9 @@ function runQuickValidator() {
     const rule3 = routes === 1;
     setRuleUI('rule3Box', 'rule3Status', rule3, rule3 ? '✅ 1 ruta' : '❌ Varias rutas');
 
-    if (!hasRating && !hasTrips && !hasCopKm) {
+    if (!hasRating && !hasTrips && !hasCopKm && !hasPickup) {
         resultBox.className = 'uber-result';
-        resultBox.innerHTML = 'Toma una foto de la oferta de Uber o ingresa <strong>Estrellas</strong>, <strong>Recorridos</strong> y <strong>COP/km est.</strong>';
+        resultBox.innerHTML = 'Toma una foto de la oferta de Uber o ingresa <strong>Estrellas</strong>, <strong>Recorridos</strong>, <strong>COP/km est.</strong> y <strong>Recogida</strong>.';
         return;
     }
 
@@ -525,16 +527,17 @@ function runQuickValidator() {
     if (!hasRating) faltanObligatorios.push('Estrellas');
     if (!hasTrips) faltanObligatorios.push('Recorridos');
     if (!hasCopKm) faltanObligatorios.push('COP/km est.');
+    if (config.maxPickupKm > 0 && !hasPickup) faltanObligatorios.push('Recogida');
 
     if (motivos.length > 0) {
         resultBox.className = 'uber-result bad';
         resultBox.innerHTML = `🔴 <strong>¡NO ACEPTAR!</strong><br>${motivos.join('<br>')}`;
     } else if (faltanObligatorios.length > 0) {
         resultBox.className = 'uber-result';
-        resultBox.innerHTML = `⏳ Falta validar: <strong>${faltanObligatorios.join(', ')}</strong>.`;
+        resultBox.innerHTML = `⏳ <strong>SIN VALIDAR:</strong> falta <strong>${faltanObligatorios.join(', ')}</strong>.`;
     } else {
         resultBox.className = 'uber-result good';
-        resultBox.innerHTML = `🟢 <strong>¡LUZ VERDE — ACEPTAR!</strong><br>★ ${rating.toFixed(2)} (${trips}) • ${formatCOP(effectiveCopKm)}/km est.`;
+        resultBox.innerHTML = `🟢 <strong>¡LUZ VERDE — ACEPTAR!</strong><br>★ ${rating.toFixed(2)} (${trips}) • ${formatCOP(effectiveCopKm)}/km est. • Recogida ${pickup} km`;
     }
 }
 
