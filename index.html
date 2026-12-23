@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-title" content="Taxímetro GPS">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#0f1115">
-    <title>V1326 Taxímetro GPS & Validador Uber</title>
+    <title>Taxímetro GPS & Validador Uber</title>
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 </head>
@@ -131,7 +131,7 @@
         </div>
     </div>
 
-    <!-- MÓDULO 2: VALIDADOR DE SERVICIOS (PESTAÑA APARTE) -->
+    <!-- MÓDULO 2: VALIDADOR DE SERVICIOS (SEMÁFORO ARRIBA) -->
     <div class="module-view" id="viewValidator">
         <div class="config-card">
             <h2>📷 Validar Oferta por Foto</h2>
@@ -144,17 +144,22 @@
             <div class="ocr-status" id="ocrStatus">⏳ Analizando foto...</div>
             <img id="ocrPreview" class="ocr-preview" alt="Vista previa oferta">
 
+            <!-- SEMÁFORO JUSTO DEBAJO DE LA FOTO (SIN SCROLLEAR) -->
+            <div class="uber-result" id="quickResult">
+                Toma una foto de la oferta de Uber o ingresa los datos para recibir <strong>luz verde</strong>.
+            </div>
+
             <div class="grid-2">
                 <div class="form-group">
-                    <label>★ Estrellas (4.20 a 4.90)</label>
+                    <label id="lblRating">★ Estrellas (4.20 a 4.90)</label>
                     <input type="number" id="calcRating" class="form-control" step="0.01" min="0" max="5" placeholder="Ej: 4.88" inputmode="decimal" oninput="runQuickValidator()">
                 </div>
                 <div class="form-group">
-                    <label>Viajes / Recorridos (&gt; 100)</label>
+                    <label id="lblTrips">Viajes / Recorridos (&gt; 100)</label>
                     <input type="number" id="calcTrips" class="form-control" step="1" min="0" placeholder="Ej: 575" inputmode="numeric" oninput="runQuickValidator()">
                 </div>
                 <div class="form-group">
-                    <label>COP/km est. (&gt; $2.000)</label>
+                    <label id="lblCopKm">COP/km est. (&gt; $2.000)</label>
                     <input type="number" id="calcCopKm" class="form-control" step="10" min="0" placeholder="Ej: 2057" inputmode="numeric" oninput="runQuickValidator()">
                 </div>
                 <div class="form-group">
@@ -165,12 +170,12 @@
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>Recogida (km ≤ 1.6)</label>
+                    <label id="lblPickup">Recogida (km ≤ 1.6)</label>
                     <input type="number" id="calcPickupKm" class="form-control" step="0.1" min="0" placeholder="Ej: 1.2" inputmode="decimal" oninput="runQuickValidator()">
                 </div>
                 <div class="form-group">
-                    <label>Trayecto (km)</label>
-                    <input type="number" id="calcTripKm" class="form-control" step="0.1" min="0" placeholder="Ej: 9.4" inputmode="decimal" oninput="runQuickValidator()">
+                    <label>Trayecto (km) — No bloquea</label>
+                    <input type="number" id="calcTripKm" class="form-control" step="0.1" min="0" placeholder="Ej: 15.5" inputmode="decimal" oninput="runQuickValidator()">
                 </div>
                 <div class="form-group" style="grid-column: span 2;">
                     <label>Oferta Uber (COP) — Opcional si ya hay COP/km est.</label>
@@ -180,29 +185,25 @@
 
             <div class="rules-checklist">
                 <div class="rule-item" id="ruleRatingBox">
-                    <span>1. Estrellas (4.20 – 4.90)</span>
+                    <span id="ruleRatingLabel">1. Estrellas (4.20 – 4.90)</span>
                     <strong id="ruleRatingStatus">--</strong>
                 </div>
                 <div class="rule-item" id="ruleTripsBox">
-                    <span>2. Recorridos (&gt; 100)</span>
+                    <span id="ruleTripsLabel">2. Recorridos (&gt; 100)</span>
                     <strong id="ruleTripsStatus">--</strong>
                 </div>
                 <div class="rule-item" id="ruleCopKmBox">
-                    <span>3. COP/km est. (&gt; $2.000)</span>
+                    <span id="ruleCopKmLabel">3. COP/km est. (&gt; $2.000)</span>
                     <strong id="ruleCopKmStatus">--</strong>
                 </div>
                 <div class="rule-item" id="rule1Box">
-                    <span>4. Recogida ≤ 1.6 km</span>
+                    <span id="rule1Label">4. Recogida ≤ 1.6 km</span>
                     <strong id="rule1Status">--</strong>
                 </div>
                 <div class="rule-item" id="rule3Box">
                     <span>5. Solo 1 ruta</span>
                     <strong id="rule3Status">--</strong>
                 </div>
-            </div>
-
-            <div class="uber-result" id="quickResult">
-                Toma una foto de la oferta de Uber o ingresa los datos para recibir <strong>luz verde</strong>.
             </div>
         </div>
     </div>
@@ -294,6 +295,28 @@
                 <label>Valor por Kilómetro Uber ($ COP)</label>
                 <input type="number" id="cfgUberKmRate" class="form-control" min="100" step="100" value="2000" inputmode="numeric">
                 <small>Tarifa mínima por km para validar carreras en Uber.</small>
+            </div>
+
+            <h2 style="margin-top: 6px;">🛡️ Reglas del Validador Uber</h2>
+
+            <div class="grid-2">
+                <div class="form-group">
+                    <label>Estrellas mínimas</label>
+                    <input type="number" id="cfgMinRating" class="form-control" step="0.01" min="1" max="5" value="4.20" inputmode="decimal">
+                </div>
+                <div class="form-group">
+                    <label>Estrellas máximas</label>
+                    <input type="number" id="cfgMaxRating" class="form-control" step="0.01" min="1" max="5" value="4.90" inputmode="decimal">
+                </div>
+                <div class="form-group">
+                    <label>Viajes mínimos (&gt;)</label>
+                    <input type="number" id="cfgMinTrips" class="form-control" step="1" min="0" value="100" inputmode="numeric">
+                </div>
+                <div class="form-group">
+                    <label>Recogida máx. (km)</label>
+                    <input type="number" id="cfgMaxPickupKm" class="form-control" step="0.1" min="0" value="1.6" inputmode="decimal">
+                    <small>Pon 0 si no importa.</small>
+                </div>
             </div>
 
             <button class="btn-save" onclick="saveConfig()">💾 GUARDAR Y APLICAR</button>
