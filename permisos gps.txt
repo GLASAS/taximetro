@@ -1,0 +1,7 @@
+configuracion permiso
+
+Activa Ubicación en la Configuración de sitios de Chrome
+1 min
+
+Abre Chrome, toca los 3 puntos (⋮) arriba a la derecha → Configuración → Configuración de sitios → Ubicación. Verifica que el interruptor principal esté encendido (Permitir que los sitios pregunten) y revisa si glasas.github.io aparece en la lista de Bloqueados; si está ahí, tócalo y selecciona Permitir.
+Verification: glasas.github.io no debe quedar en Bloqueados dentro de Ubicación.
